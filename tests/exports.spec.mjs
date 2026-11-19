@@ -27,6 +27,34 @@ async function printable(page) {
   await page.locator('#r-pdf').click();
   return page.evaluate(() => window.__printed);
 }
+
+test('PDF: реальное окно печати с запретом inline-скриптов не нарушает CSP', async ({ page, context }) => {
+  const cspErrors = [];
+  context.on('console', msg => { if (/Content Security Policy|violates.*script-src/i.test(msg.text())) cspErrors.push(msg.text()); });
+  await run(page, 'm-run');
+  await page.evaluate(() => {
+    const meta = document.createElement('meta');
+    meta.httpEquiv = 'Content-Security-Policy'; meta.content = "script-src 'none'";
+    document.head.appendChild(meta);
+    const open = window.open.bind(window);
+    window.open = (...args) => {
+      const report = open(...args);
+      report.print = () => { window.__printCalled = true; };
+      return report;
+    };
+  });
+  const opened = page.waitForEvent('popup');
+  await page.locator('#r-pdf').click();
+  const report = await opened;
+  await expect.poll(() => page.evaluate(() => window.__printCalled)).toBe(true);
+  await expect(report.locator('h1')).toContainText('Отчет по процессу');
+  await expect(report.locator('script')).toHaveCount(0);
+  const sections = report.locator('details.report-section');
+  expect(await sections.count()).toBeGreaterThan(0);
+  expect(await sections.evaluateAll(nodes => nodes.every(n => n.open))).toBe(true);
+  expect(cspErrors).toEqual([]);
+  await report.close();
+});
 function completeCsv(csv) {
   const rows = parseCsv(csv);
   expect(rows[0]).toEqual(['Раздел', 'Запись', 'Поле', 'Значение']);

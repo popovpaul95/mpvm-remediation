@@ -37,6 +37,33 @@ test.beforeEach(async ({ context }) => {
   });
 });
 
+for (const path of ['/login', '/mc/dashboards/dashboard', '/mpx/ipd/dashboards']) {
+  test(`Меню: ожидание оболочки без ложных предупреждений (${path})`, async ({ page }) => {
+    const warnings = [];
+    page.on('console', msg => { if (['warning', 'error'].includes(msg.type()) && msg.text().includes('[vr]')) warnings.push(msg.text()); });
+    const setup = `
+      history.replaceState({}, '', ${JSON.stringify(path)});
+      window.__navMarkup = document.querySelector('nav').innerHTML;
+      ${path.startsWith('/mpx') ? `document.querySelector('nav').innerHTML = '<a class="kbq-navbar-item"><span class="kbq-navbar-title">Все приложения</span></a><a class="kbq-navbar-item"><span class="kbq-navbar-title">Справочный портал</span></a>';` : ''}
+      const load = VR.loadConfig;
+      VR.loadConfig = () => load().then(c => { window.__configRead = true; return c; });
+    `;
+    await page.route('**/content/app.js?*', route => route.fulfill({ contentType: 'application/javascript', body: setup + fs.readFileSync(new URL('../content/app.js', import.meta.url), 'utf8') }));
+    await page.goto('/tests/uitest/');
+    await expect.poll(() => page.evaluate(() => window.__configRead)).toBe(true);
+    await expect(page.locator('#vr-menu-item')).toHaveCount(0);
+    expect(warnings).toEqual([]);
+    await page.evaluate(() => {
+      history.replaceState({}, '', '/mpx/ipd/dashboards');
+      document.querySelector('nav').innerHTML = window.__navMarkup;
+    });
+    await expect(page.locator('#vr-menu-item')).toHaveCount(1);
+    await page.locator('#vr-menu-item').click();
+    await expect(page.locator('#m-run')).toBeVisible();
+    expect(warnings).toEqual([]);
+  });
+}
+
 for (const theme of ['light', 'dark']) {
   test(`Все разделы: тема ${theme}, доступность и адаптивность`, async ({ page }) => {
     const errors = [];

@@ -951,9 +951,10 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
   function printHtml(html, name) {
     const w = window.open('', '_blank');
     if (!w) { download(name, html, 'text/html;charset=utf-8'); return; }
-    w.document.write(html); w.document.close();
-    // Окно может наследовать CSP MaxPatrol и блокировать встроенный скрипт отчёта.
-    // Раскрываем разделы до печати из content script, независимо от этой политики.
+    // about:blank наследует CSP: встроенные скрипты здесь запрещены.
+    // Управление сохранённым HTML оставляем в файле, но в окно печати его не переносим.
+    w.document.write(html.replace(VR.reports.scriptHtml, '')); w.document.close();
+    // Раскрываем разделы из content script, без выполнения скриптов в окне отчёта.
     w.document.querySelectorAll('details.report-section').forEach(section => { section.open = true; });
     setTimeout(() => { try { w.focus(); w.print(); } catch (_) {} }, 400);
   }
@@ -1092,10 +1093,12 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
     catch (e) { console.error('[vr] не удалось вставить пункт меню:', e); return false; }
   }
   function ensureMenuItemUnsafe() {
+    if (!isProductPage()) return false;
     if (legacyNavRoot()) return ensureLegacyMenuItem();
     if (document.getElementById('vr-menu-item')) return true;
     const found = findAnchorItem();
-    if (!found) { if (!ensureMenuItem._warned && document.querySelectorAll('.kbq-navbar-item').length) { ensureMenuItem._warned = true; console.warn('[vr] пункты меню есть, но якорь не найден:', [...document.querySelectorAll('.kbq-navbar-item')].map(e => (e.querySelector('.kbq-navbar-title')?.textContent || '').trim()).join(' | ')); } return false; }
+    // Общая шапка появляется раньше меню продукта; отсутствие якоря пока не ошибка.
+    if (!found) return false;
     const anchor = found.el;
     // Клонируем ссылочный пункт, если якорь не ссылка (у «Еще» нет href и есть вложенное меню)
     const template = anchor.tagName === 'A' ? anchor : ([...document.querySelectorAll('a.kbq-navbar-item')].find(a => a.id !== 'vr-menu-item') || anchor);
@@ -2106,11 +2109,13 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
   }
 
   // ── Запуск ────────────────────────────────────────────────────────────────
+  // На том же хосте находятся вход, OAuth и Management Center, где меню VM нет.
+  function isProductPage() { return !/^\/(?:login|logout|mc|connect|portal-signin-oidc)(?:\/|$)/i.test(location.pathname); }
   VR.loadConfig().then(() => {
     console.info('[vr] настройки прочитаны, хост', VR.config().host || '(пусто)', 'страница', location.hostname);
     if (!VR.isConfiguredHost()) { console.info('[vr] для хоста страницы нет сервера в настройках расширения, модуль не активен; серверов в настройках:', VR.servers().length); return; }
     let tries = 0;
-    const tick = () => { if (ensureMenuItem()) { console.info('[vr] пункт меню "Устранение" добавлен'); return; } if (++tries < 240) setTimeout(tick, 500); else console.warn('[vr] левое меню не найдено за 120 с'); };
+    const tick = () => { if (!isProductPage()) return; if (ensureMenuItem()) { console.info('[vr] пункт меню "Устранение" добавлен'); return; } if (++tries < 240) setTimeout(tick, 500); else console.warn('[vr] левое меню не найдено за 120 с'); };
     tick();
     // Angular может перерисовать меню: следим и восстанавливаем пункт
     let moQueued = false;
