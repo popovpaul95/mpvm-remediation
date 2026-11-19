@@ -1151,7 +1151,7 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
 
   async function runMetrics() {
     $('m-err').textContent = ''; $('m-run').disabled = true;
-    $('m-info').innerHTML = `<span class="spin"></span>${$('m-deep').checked ? 'сбор с историей: до 5 минут' : 'сбор показателей, 20-40 секунд'}`;
+    $('m-info').innerHTML = `<span class="spin"></span>${$('m-deep').checked ? 'сбор с историей: до 10 минут' : 'сбор показателей: до 5 минут; внешние источники могут занять дополнительное время'}`;
     try {
       state.metrics = await VR.metrics({ deep: $('m-deep').checked });
       snapSave('metrics', state.metrics);
@@ -1209,7 +1209,7 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
       const cveRows = d.cves.slice(0, 80).map(c => { const r = enr?.results[c.cve]; return `<tr><td>${plink(c.vulnId, c.cve)}</td><td class="n">${c.score}</td><td class="n">${fmt(c.n)}</td><td>${r?.kev ? kevBadge(c.cve) : ''}${c.trend ? '<span class="badge tag trend">trend</span>' : ''}${c.exploit ? '<span class="badge tag hot">expl</span>' : ''}${r?.epss?.epss != null ? '<span class="muted">EPSS ' + (r.epss.epss * 100).toFixed(0) + '%</span>' : ''}</td></tr>`; }).join('');
       const hostRows = d.hosts.slice(0, 80).map(h => `<tr><td class="ell" title="${esc(h.host)}">${alink(h.id, h.host)}</td><td class="n">${fmt(h.n)}</td><td class="n">${h.maxScore}</td></tr>`).join('');
       box.innerHTML = `<h3>${esc(soft)} ${esc(ver)}</h3>
-        <div class="muted">${fmt(d.rows)} экземпляров${d.truncated ? ' (выборка усечена до 20000)' : ''}, ${fmt(d.cves.length)} CVE, ${fmt(d.hosts.length)} узлов${kevN ? `, <b style="color:#d23c3c">${kevN} CVE в CISA KEV</b>` : ''}.</div>
+        <div class="muted">${fmt(d.rows)} экземпляров${d.truncated ? ' (выборка усечена до 20000)' : ''}, ${fmt(d.cves.length)} CVE, ${fmt(d.hosts.length)} узлов${kevN ? `, <b style="color:var(--vr-error)">${kevN} CVE в CISA KEV</b>` : ''}.</div>
         <div class="row"><button class="btn" id="d-csv">CSV узлов</button><button class="btn" id="d-copy">Скопировать список узлов</button><button class="btn" id="d-pdql">Скопировать PDQL</button><button class="btn" id="d-proj" title="Поставить метку proj:название на все экземпляры группы">В проект</button><span class="muted" id="d-proj-st"></span></div>
         <div class="box"><h3>Задача в Jira</h3>
           <div class="muted">Одна задача на решение: обновить ${esc(soft)} ${esc(ver)}. В описании таблица CVE с EPSS и KEV, список узлов, срок по приоритету.</div>
@@ -1367,7 +1367,7 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
     $('q-byprod').addEventListener('change', renderQueue);
     sh.querySelectorAll('.q-filter').forEach(el => el.addEventListener('change', renderQueue));
     $('q-run').addEventListener('click', async () => {
-      $('q-err').textContent = ''; $('q-run').disabled = true; $('q-info').innerHTML = '<span class="spin"></span>PDQL выполняется, 10-60 секунд';
+      $('q-err').textContent = ''; $('q-run').disabled = true; $('q-info').innerHTML = '<span class="spin"></span>PDQL выполняется: до 5 минут';
       try {
         state.detail = null; $('q-detail').classList.remove('detail-active'); $('q-detail').innerHTML = '<div class="muted">Выберите группу слева.</div>';
         state.queue = await VR.queue({ scope: $('q-scope').value, minScore: $('q-min').value, limit: parseInt($('q-limit').value) || 300 });
@@ -1503,7 +1503,7 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
       });
     }
     $('pt-run').addEventListener('click', async () => {
-      $('pt-err').textContent = ''; $('pt-run').disabled = true; $('pt-info').innerHTML = '<span class="spin"></span>PDQL по всем открытым уязвимостям с патчем, 15-60 секунд';
+      $('pt-err').textContent = ''; $('pt-run').disabled = true; $('pt-info').innerHTML = '<span class="spin"></span>PDQL по всем открытым уязвимостям с патчем: до 5 минут';
       try {
         const patches = await VR.patches({});
         closePatch(); state.patches = patches;
@@ -1538,7 +1538,7 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
       sh.querySelectorAll('#a-out [data-asset]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); showDrill($('a-drill'), `Открытые уязвимости: ${a.dataset.host}`, VR.drillPdql('asset', a.dataset.asset)); }));
     };
     $('a-run').addEventListener('click', async () => {
-      $('a-err').textContent = ''; $('a-run').disabled = true; $('a-info').innerHTML = '<span class="spin"></span>PDQL по всем узлам, 10-30 секунд';
+      $('a-err').textContent = ''; $('a-run').disabled = true; $('a-info').innerHTML = '<span class="spin"></span>PDQL по всем узлам, до 5 минут на большой базе';
       try { const s = await VR.ext('settings-get').catch(() => ({})); state.assetRisk = await VR.assetRisk({ limit: 1000, weights: s.riskWeights || null }); $('a-info').textContent = `узлов: ${state.assetRisk.assets.length}`; ['a-csv', 'a-kev', 'a-tags'].forEach(i => { $(i).disabled = false; }); snapSave('assetRisk', state.assetRisk); renderAssets(); updateReportButtons(); }
       catch (e) { $('a-err').textContent = e.message; $('a-info').textContent = ''; }
       $('a-run').disabled = false;
@@ -1718,7 +1718,7 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
         state.enrich = r; state.mpCtx = mpCtx; snapSave('cve', { enrich: r, text: $('c-cves').value, mpCtx });
         renderCves(); updateReportButtons();
         const meta = r.meta || {};
-        $('c-info').textContent = `готово: ${r.cves.length} CVE; KEV от ${meta.kevDate ? VR.fmtDate(meta.kevDate) : 'нет'}${meta.nvdSkipped ? '; NVD пропущено ' + meta.nvdSkipped + ' (лимит без ключа)' : ''}${meta.bdu ? '; БДУ ' + fmt(meta.bdu.rows) + ' CVE' : '; БДУ не импортирована'}`;
+        $('c-info').textContent = `готово: ${r.cves.length} CVE; KEV от ${meta.kevDate ? VR.fmtDate(meta.kevDate) : 'нет'}${meta.nvdSkipped ? '; NVD пропущено ' + meta.nvdSkipped + ' (лимит или недоступность источника)' : ''}${meta.bdu ? '; БДУ ' + fmt(meta.bdu.rows) + ' CVE' : '; БДУ не импортирована'}`;
       } catch (e) { $('c-err').textContent = e.message; }
       $('c-run').disabled = false;
       if ($('c-err').textContent) $('c-info').textContent = '';

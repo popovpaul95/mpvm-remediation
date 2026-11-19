@@ -1,5 +1,5 @@
 // Все операции MaxPatrol/Jira заменены моками в tests/uitest/index.html.
-// Для проверки нужны локальные fixtures.json; см. раздел «Тесты» в README.
+// По умолчанию используются синтетические данные; см. раздел «Тесты» в README.
 import { test, expect } from '@playwright/test';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -719,4 +719,26 @@ test('Экспериментальный функционал: пять блок
   await expect(page.locator('#xp-model-out tr.click')).toHaveCount(3);
   await audit(page);
   await noPageOverflow(page);
+});
+
+test('Зависший HTTP-запрос очереди: таймаут снимает загрузку, повтор загружает данные', async ({ page }) => {
+  await openWorkspace(page);
+  await page.evaluate(() => {
+    VR.queue = window.__realTransport.queue;
+    VR.pdql = window.__realTransport.pdql;
+    VR.post = async () => ({ token: 'test-token' });
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = ms => { window.__deadlineMs = ms; return timeout(50); };
+    window.fetch = async (_, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => { window.__requestAborted = true; reject(signal.reason); }, { once: true }));
+  });
+  await page.locator('#tab-queue').click();
+  await run(page, 'q-run');
+  await expect(page.locator('#q-err')).toContainText('5 минут');
+  await expect(page.locator('#q-info .spin')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__requestAborted)).toBe(true);
+  expect(await page.evaluate(() => window.__deadlineMs)).toBeLessThanOrEqual(300000);
+  await page.evaluate(() => { window.fetch = async () => ({ ok: true, json: async () => ({ records: [{ Soft: 'Recovery Test', Ver: '1.0', N: 1, Hosts: 1, MaxScore: 7 }] }) }); });
+  await run(page, 'q-run');
+  await expect(page.locator('#q-err')).toBeEmpty();
+  await expect(page.locator('#q-out')).toContainText('Recovery Test');
 });

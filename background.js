@@ -57,10 +57,20 @@ function normCves(list) {
 }
 function num(v) { if (v == null || v === '') return null; const n = parseFloat(String(v).replace(',', '.')); return Number.isFinite(n) ? n : null; }
 
-async function fetchJson(url, headers) {
-  const r = await fetch(url, { headers: { Accept: 'application/json', ...(headers || {}) } });
-  if (!r.ok) throw new Error(`HTTP ${r.status}: ${(await r.text().catch(() => '')).slice(0, 120)}`);
-  return r.json();
+async function withNetworkTimeout(run, ms = 20000) {
+  const signal = AbortSignal.timeout(ms);
+  try { return await run(signal); }
+  catch (e) {
+    if (signal.aborted) throw new Error(`Превышено время ожидания ответа (${Math.ceil(ms / 1000)} с)`);
+    throw e;
+  }
+}
+async function fetchJson(url, headers, timeout = 20000) {
+  return withNetworkTimeout(async signal => {
+    const r = await fetch(url, { headers: { Accept: 'application/json', ...(headers || {}) }, signal });
+    if (!r.ok) throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 120)}`);
+    return r.json();
+  }, timeout);
 }
 
 async function epss(cves) {
@@ -131,16 +141,19 @@ async function nvd(cves, s) {
   const need = cves.filter(c => !cache[c] || now - cache[c].ts > TTL.nvd);
   const headers = s.nvdApiKey ? { apiKey: s.nvdApiKey } : {};
   const max = s.nvdApiKey ? 40 : 5;
+  const deadline = Date.now() + 90000;
   for (const c of need.slice(0, max)) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
     try {
-      const d = await fetchJson(`${URLS.nvd}?cveId=${c}`, headers);
+      const d = await fetchJson(`${URLS.nvd}?cveId=${c}`, headers, Math.min(20000, remaining));
       cache[c] = { ...(parseNvd((d.vulnerabilities || [])[0]) || { missing: true }), ts: now };
       if (!s.nvdApiKey) await new Promise(r => setTimeout(r, 6500));
     } catch (e) { log('WARN', `NVD ${c}: ${e.message}`); if (/403|429/.test(e.message)) break; }
   }
   await storeSet({ vr_nvd: cache });
   const out = {}; cves.forEach(c => { if (cache[c]) out[c] = cache[c]; });
-  return { data: out, skipped: Math.max(0, need.length - max) };
+  return { data: out, skipped: need.filter(c => !cache[c] || now - cache[c].ts > TTL.nvd).length };
 }
 
 async function github(cve, s) {
@@ -183,10 +196,12 @@ async function jira(method, path, body) {
   const base = String(s.jiraUrl || '').trim().replace(/\/+$/, '');
   if (!base) throw new Error('Не задан адрес Jira (настройки)');
   if (!s.jiraToken) throw new Error('Не задан токен Jira (настройки)');
-  let r;
-  try { r = await fetch(base + path, { method, headers: jiraHeaders(s), body: body != null ? JSON.stringify(body) : undefined }); }
-  catch (e) { throw new Error(`Jira ${base} недоступна: ${e.message}`); }
-  const text = await r.text();
+  let r, text;
+  try { await withNetworkTimeout(async signal => {
+    r = await fetch(base + path, { method, headers: jiraHeaders(s), body: body != null ? JSON.stringify(body) : undefined, signal });
+    text = await r.text();
+  }, 30000); }
+  catch (e) { throw new Error(`Jira ${base} недоступна: ${e.message}${method !== 'GET' ? '. Результат операции неизвестен; проверьте Jira перед повтором' : ''}`); }
   if (!r.ok) {
     let msg = text.slice(0, 300);
     try { const j = JSON.parse(text); msg = [...(j.errorMessages || []), ...Object.entries(j.errors || {}).map(([k, v]) => `${k}: ${v}`)].join('; ') || msg; } catch (_) {}
@@ -227,7 +242,7 @@ const OPS = {
     try { created = await jira('POST', '/rest/api/2/issue', { fields }); }
     catch (e) {
       // Проект без приоритетов/сроков: повторяем без необязательных полей
-      if (/priority|duedate/i.test(e.message)) { delete fields.priority; delete fields.duedate; created = await jira('POST', '/rest/api/2/issue', { fields }); }
+      if (/Jira HTTP 400:/.test(e.message) && /priority|duedate/i.test(e.message)) { delete fields.priority; delete fields.duedate; created = await jira('POST', '/rest/api/2/issue', { fields }); }
       else throw e;
     }
     const base = String(s.jiraUrl || '').trim().replace(/\/+$/, '');
@@ -239,10 +254,12 @@ const OPS = {
     const fd = new FormData();
     fd.append('file', new Blob([p.content || ''], { type: p.mime || 'text/csv;charset=utf-8' }), p.filename || 'export.csv');
     const h = jiraHeaders(s); delete h['Content-Type']; h['X-Atlassian-Token'] = 'no-check';
-    const r = await fetch(`${base}/rest/api/2/issue/${encodeURIComponent(p.key)}/attachments`, { method: 'POST', headers: h, body: fd });
-    if (!r.ok) throw new Error(`Jira вложение HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
-    const j = await r.json().catch(() => []);
-    return { ok: true, filename: j?.[0]?.filename || p.filename };
+    try { return await withNetworkTimeout(async signal => {
+      const r = await fetch(`${base}/rest/api/2/issue/${encodeURIComponent(p.key)}/attachments`, { method: 'POST', headers: h, body: fd, signal });
+      if (!r.ok) throw new Error(`Jira вложение HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+      const j = await r.json();
+      return { ok: true, filename: j?.[0]?.filename || p.filename };
+    }, 30000); } catch (e) { throw new Error(`${e.message}. Проверьте вложения в Jira перед повтором`); }
   },
   'jira-search': async p => {
     const jql = p.jql || `labels = "${p.label}" ORDER BY created DESC`;

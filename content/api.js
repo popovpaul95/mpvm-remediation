@@ -33,19 +33,22 @@ window.VR = window.VR || {};
 
   async function req(method, path, body, extraHeaders) {
     if (!cfg?.token) throw new Error('Не задан персональный токен (настройки расширения)');
-    let r;
+    const signal = AbortSignal.timeout(60000);
+    let r, text;
     try {
-      r = await fetch(base() + path, { method, headers: headers(body != null ? { 'Content-Type': 'application/json', ...(extraHeaders || {}) } : extraHeaders), body: body != null ? JSON.stringify(body) : undefined });
+      r = await fetch(base() + path, { method, headers: headers(body != null ? { 'Content-Type': 'application/json', ...(extraHeaders || {}) } : extraHeaders), body: body != null ? JSON.stringify(body) : undefined, signal });
+      text = await r.text();
     } catch (e) {
+      if (signal.aborted) throw new Error(`Сервер не ответил за 60 секунд: ${method} ${path.split('?')[0]}${method !== 'GET' ? '. Результат операции неизвестен; проверьте состояние перед повтором' : ''}`);
       throw new Error(`Сервер ${base()} недоступен (${e.message}). API отвечает на порту интерфейса: оставьте поле «Порт» в настройках расширения пустым`);
     }
-    const text = await r.text();
     if (!r.ok) {
       if (r.status === 401) throw new Error('401: токен не принят. Проверьте персональный токен в настройках расширения');
       if (r.status === 403) throw new Error('403: недостаточно прав у токена для этой операции');
       throw new Error(`HTTP ${r.status}: ${text.slice(0, 200)}`);
     }
     const ct = r.headers.get('content-type') || '';
+    if (ct.includes('text/html')) throw new Error('API вернул HTML вместо данных. Проверьте вход на стенд и настройки подключения');
     return ct.includes('json') && text ? JSON.parse(text) : text;
   }
   VR.get = (path, params) => req('GET', path + (params ? '?' + new URLSearchParams(params).toString() : ''));
@@ -60,20 +63,28 @@ window.VR = window.VR || {};
 
   // PDQL в два шага: токен запроса, затем строки. Пока результат не готов, сервер отдает 404.
   VR.pdql = async (pdql, limit = 100, offset = 0) => {
+    const deadline = Date.now() + 300000;
     const r1 = await VR.post('/api/assets_temporal_readmodel/v1/assets_grid', {
       pdql, selectedGroupIds: [], additionalFilterParameters: { groupIDs: [], assetIDs: [] }, includeNestedGroups: true, utcOffset: utcOffset(),
     });
     const token = r1?.token;
     if (!token) throw new Error('PDQL: сервер не вернул токен запроса');
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; Date.now() < deadline; i++) {
       await new Promise(r => setTimeout(r, i ? 2000 : 300));
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      const signal = AbortSignal.timeout(remaining);
       let r;
-      try { r = await fetch(`${base()}/api/assets_temporal_readmodel/v1/assets_grid/data?pdqlToken=${encodeURIComponent(token)}&offset=${offset}&limit=${limit}`, { headers: headers() }); }
-      catch (e) { throw new Error(`Сервер ${base()} недоступен (${e.message})`); }
-      if (r.ok) return r.json();
+      try {
+        r = await fetch(`${base()}/api/assets_temporal_readmodel/v1/assets_grid/data?pdqlToken=${encodeURIComponent(token)}&offset=${offset}&limit=${limit}`, { headers: headers(), signal });
+        if (r.ok) return await r.json();
+      } catch (e) {
+        if (signal.aborted) break;
+        throw new Error(`PDQL: не удалось получить результат (${e.message})`);
+      }
       if (r.status !== 404) throw new Error(`PDQL: HTTP ${r.status}`);
     }
-    throw new Error('PDQL: превышено время ожидания результата');
+    throw new Error('PDQL: сервер не вернул результат за 5 минут. Уменьшите выборку или повторите запрос позже');
   };
 
   VR.systemInfo = () => VR.get('/api/deployment_configuration/v1/system_info');
@@ -133,7 +144,9 @@ window.VR = window.VR || {};
 
   // Внешние источники через service worker
   VR.ext = (op, params) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Расширение не ответило: ${op}. ${/^jira-(create|attach)$/.test(op) ? 'Результат операции неизвестен; проверьте Jira перед повтором' : 'Обновите страницу и повторите запрос'}`)), op === 'enrich' ? 180000 : 70000);
     chrome.runtime.sendMessage({ type: 'ext', op, params: params || {} }, resp => {
+      clearTimeout(timer);
       if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
       if (resp && resp.ok) resolve(resp.result); else reject(new Error(resp?.error || 'Нет ответа от расширения'));
     });

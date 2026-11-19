@@ -88,7 +88,7 @@ $('save').addEventListener('click', () => {
 const API_INFO = '/api/deployment_configuration/v1/system_info';
 const baseUrl = c => `https://${c.host}${c.port && c.port !== '443' ? ':' + c.port : ''}`;
 async function directCheck(c) {
-  const r = await fetch(baseUrl(c) + API_INFO, { headers: { Authorization: 'Bearer ' + c.token, Accept: 'application/json' }, cache: 'no-store' });
+  const r = await fetch(baseUrl(c) + API_INFO, { headers: { Authorization: 'Bearer ' + c.token, Accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
   if (r.status === 401) throw new Error('токен не принят (401): проверьте персональный токен');
   if (r.status === 403) throw new Error('доступ запрещен (403): у токена нет прав на API');
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -103,7 +103,9 @@ function findServerTab(c, cb) {
 }
 function tabCheck(c, tab) {
   return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Вкладка не ответила за 65 секунд. Обновите страницу сервера')), 65000);
     chrome.tabs.sendMessage(tab.id, { type: 'vr-ping' }, resp => {
+      clearTimeout(timer);
       if (chrome.runtime.lastError) { const e = new Error(chrome.runtime.lastError.message); e.noReceiver = /Receiving end does not exist|Could not establish connection/i.test(e.message); return reject(e); }
       if (resp && resp.ok) resolve(resp.version); else reject(new Error(resp?.error || 'нет ответа от вкладки'));
     });
@@ -131,7 +133,7 @@ function testServer(b) {
     renumber(); st(''); sst(b, 'Проверяем подключение…');
     try { const v = await directCheck(c); sst(b, `Подключено: MaxPatrol VM ${v}`, 'ok'); return; }
     catch (e) {
-      if (!(e instanceof TypeError)) { sst(b, 'Ошибка: ' + e.message, 'err'); return; }
+      if (!(e instanceof TypeError) && e.name !== 'TimeoutError') { sst(b, 'Ошибка: ' + e.message, 'err'); return; }
       // Сетевая ошибка из окна расширения: пробуем из вкладки сервера
       findServerTab(c, async tab => {
         if (!tab) { sst(b, `Сервер не ответил из окна расширения (${e.message}). Откройте вкладку https://${c.host}, примите сертификат и нажмите «Проверить» снова`, 'err'); return; }

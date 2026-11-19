@@ -50,7 +50,9 @@
       <div class="bar"><a class="mc-navbar-brand mc-horizontal" href="#/dashboards/dashboard">MaxPatrol 10</a>${item('Дашборды', '#/dashboards/dashboard')}${item('Активы', '#/assets', true)}${item('События', '#/events/view')}${item('Система', '#/system')}</div>`;
     document.body.prepend(nb);
   }
-  const fx = await fetch('fixtures.json').then(r => r.json());
+  // На чистом клоне используем синтетический набор, без данных и секретов стенда.
+  const fixtureResponse = await fetch('fixtures.json');
+  const fx = await (fixtureResponse.ok ? fixtureResponse : await fetch('fixtures.synthetic.json')).json();
   const settings = { jiraUrl: 'https://jira.example', jiraToken: 'x', jiraProject: 'VM', jiraAuth: 'bearer', jiraIssueType: 'Task', jiraLabels: 'maxpatrol-vm', jiraTagInstances: true, epssEnabled: true, kevEnabled: true, nvdEnabled: true, nvdApiKey: '', ghEnabled: false, ghToken: '', slaCritDays: 1, slaHighDays: 7, slaMedDays: 30, slaLowDays: 90, queueLimit: 300 };
   const delay = ms => new Promise(r => setTimeout(r, ms));
   window.chrome = {
@@ -79,7 +81,8 @@
     },
   };
   for (const f of ['content/api.js', 'content/logic.js', 'content/reports.js', 'content/experiment.js']) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = '../../' + f + '?' + Date.now(); s.onload = res; s.onerror = rej; document.body.appendChild(s); });
-  // Данные MaxPatrol подменяем фикстурами реального стенда
+  window.__realTransport = { pdql: VR.pdql, queue: VR.queue };
+  // Данные MaxPatrol подменяем выбранными тестовыми фикстурами
   window.VR.systemInfo = async () => ({ productVersion: legacyUi ? '27.6.33103' : '28.0.42578 (мок)' });
   if (legacyUi) { const realGet = window.VR.get; window.VR.get = async (p, params) => p.includes('/stored_queries/folders/queries') ? { nodes: [{ id: 'q-all', displayName: 'Все активы' }] } : realGet(p, params); }
   window.VR.queue = async ({ scope }) => { await delay(400); return { packages: fx.queuePkg, os: fx.queueOs, images: fx.queueImages }[scope] || fx.queue; };

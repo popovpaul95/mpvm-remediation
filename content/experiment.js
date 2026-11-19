@@ -16,16 +16,18 @@ window.VR = window.VR || {};
   const CRED_CHECKS = [
     ['RemoteAccessAccountBruteforceArgument', 'SSH/RDP'], ['SmbAccountBruteforceArgument', 'SMB'], ['FtpAccountBruteforceArgument', 'FTP'],
     ['TelnetAccountBruteforceArgument', 'Telnet'], ['VncAccountBruteforceArgument', 'VNC'],
-    ['RadminAccountBruteforceArgument', 'Radmin'], ['RadminLoginBruteforceArgument', 'Radmin'],
+    ['RadminAccountBruteforceArgument', 'Radmin'],
     ['MsSqlAccountBruteforceArgument', 'MS SQL'], ['MsSqlLockedAccountBruteforceArgument', 'MS SQL'], ['MsSqlWindowsAccountBruteforceArgument', 'MS SQL'],
     ['MySqlAccountBruteforceArgument', 'MySQL'], ['OracleAccountBruteforceArgument', 'Oracle'], ['OracleLockedAccountBruteforceArgument', 'Oracle'],
     ['Db2AccountBruteforceArgument', 'DB2'], ['SybaseAccountBruteforceArgument', 'Sybase'],
     ['Pop3AccountBruteforceArgument', 'POP3'], ['SmtpAccountBruteforceArgument', 'SMTP'],
     ['RdpDisabledAccountBruteforceArgument', 'RDP'], ['RdpExpiredAccountBruteforceArgument', 'RDP'],
-    ['RdpLockedAccountBruteforceArgument', 'RDP'], ['RdpLockedAdminAccountBruteforceArgument', 'RDP'],
     ['VmWareAccountBruteforceArgument', 'VMware'],
     ['PostgreSqlBruteForceAccountsCheckArgument', 'PostgreSQL', 'Accounts.'], ['SapAccountBruteforceArgument', 'SAP', 'Accounts.'],
   ];
+  // RadminLoginBruteforceArgument и RdpLocked{Admin,}AccountBruteforceArgument
+  // содержат Login, но не Password (проверено на 28.1). Это найденный логин /
+  // блокировка учетной записи, а не подобранный пароль; в отчет о паролях их не включаем.
   VR.credChecks = () => CRED_CHECKS.map(([type, service]) => ({ type, service }));
   // Фильтр по аргументу до select отбирает узлы; после select обязателен filter(Login) по алиасу.
   VR.credPdql = (type, sub = '', limit = 5000) => {

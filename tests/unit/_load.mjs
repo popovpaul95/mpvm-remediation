@@ -10,7 +10,7 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 export function loadVR({ now, ext } = {}) {
   const calls = { pdql: [], get: [], post: [], put: [], del: [], ext: [] };
   const ctx = {
-    console, URL, URLSearchParams,
+    console, URL, URLSearchParams, AbortSignal,
     setTimeout: fn => { Promise.resolve().then(fn); return 0; }, clearTimeout() {},
     location: { protocol: 'https:', hostname: 'mp.test', origin: 'https://mp.test', href: 'https://mp.test/' },
     fetch: async () => { throw new Error('сеть в unit-тестах отключена'); },

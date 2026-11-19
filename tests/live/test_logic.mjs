@@ -24,7 +24,7 @@ if (!TOKEN) { console.error('Нужен MP_TOKEN или MP_TOKEN_FILE'); process
 const localStore = {};
 let bgListener = null;
 const bg = {
-  console, setTimeout, clearTimeout, fetch, URLSearchParams,
+  console, setTimeout, clearTimeout, fetch, URLSearchParams, AbortSignal,
   chrome: {
     storage: { local: {
       get: (keys, cb) => { const o = {}; (Array.isArray(keys) ? keys : [keys]).forEach(k => { if (k in localStore) o[k] = localStore[k]; }); cb(o); },
@@ -39,7 +39,7 @@ vm.runInContext(fs.readFileSync(path.join(EXT, 'background.js'), 'utf8'), bg, { 
 // ── content в своем контексте ──────────────────────────────────────────────
 const syncStore = { host: HOST, port: '', token: TOKEN };
 const win = {
-  console, setTimeout, clearTimeout, URLSearchParams,
+  console, setTimeout, clearTimeout, URLSearchParams, AbortSignal,
   location: { protocol: 'https:', hostname: HOST, href: `https://${HOST}/` },
   fetch: (url, opts) => fetch(url, opts),
   chrome: {

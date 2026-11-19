@@ -1,0 +1,1982 @@
+{
+  "_note": "Синтетические данные только для тестов. Не показатели стенда.",
+  "queue": {
+    "scope": "softs",
+    "minScore": 0,
+    "pdql": "filter(Host.Softs.@NodeVulners and Host.Softs.@NodeVulners.Status in [\"new\",\"inProgress\",\"awaitingFix\",\"overdue\",\"stale\"]) | select(Host.Softs.Name as Soft, Host.Softs.Version as Ver, @Host, Host.Softs.@NodeVulners.Score as Score, Host.Softs.@NodeVulners.IsTrend as T, Host.Softs.@NodeVulners.Metrics.Exploitable as E, Host.Softs.@NodeVulners.Metrics.HasPatch as P, Host.Softs.@NodeVulners.Status as St) | filter(St in [\"new\",\"inProgress\",\"awaitingFix\",\"overdue\",\"stale\"]) | calc(if T = true then 1 else 0 as fT) | calc(if E = true then 1 else 0 as fE) | calc(if P = true then 1 else 0 as fP) | calc(if Score >= 9 then 1 else 0 as fC) | calc(if Score >= 7 then 1 else 0 as fH) | group(Soft, Ver, COUNT(*) as N, COUNTUNIQUE(@Host) as Hosts, MAX(Score) as MaxScore, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fP) as Patch, SUM(fC) as Crit, SUM(fH) as High) | sort(N desc)",
+    "groups": [
+      {
+        "soft": "OpenSSL",
+        "ver": "3.0.2",
+        "n": 8,
+        "hosts": 4,
+        "maxScore": 9,
+        "trend": 4,
+        "expl": 2,
+        "patch": 8,
+        "crit": 4,
+        "high": 8,
+        "risk": 78
+      },
+      {
+        "soft": "Тестовый продукт",
+        "ver": "1.0",
+        "n": 2,
+        "hosts": 1,
+        "maxScore": 7,
+        "trend": 0,
+        "expl": 0,
+        "patch": 2,
+        "crit": 0,
+        "high": 2,
+        "risk": 6
+      }
+    ],
+    "products": [
+      {
+        "soft": "OpenSSL",
+        "versions": 1,
+        "n": 8,
+        "hosts": 4,
+        "trend": 4,
+        "expl": 2,
+        "crit": 4,
+        "high": 8,
+        "maxScore": 9,
+        "risk": 78
+      },
+      {
+        "soft": "Тестовый продукт",
+        "versions": 1,
+        "n": 2,
+        "hosts": 1,
+        "trend": 0,
+        "expl": 0,
+        "crit": 0,
+        "high": 2,
+        "maxScore": 7,
+        "risk": 6
+      }
+    ],
+    "totalGroups": 2,
+    "limit": 300,
+    "truncated": false
+  },
+  "queuePkg": {
+    "scope": "packages",
+    "minScore": 0,
+    "pdql": "filter(UnixHost.Packages.@Vulners and UnixHost.Packages.@Vulners.Status in [\"new\",\"inProgress\",\"awaitingFix\",\"overdue\",\"stale\"]) | select(UnixHost.Packages.Name as Soft, UnixHost.Packages.Version as Ver, UnixHost.@Id as HostId, UnixHost.Packages.@Vulners.Score as Score, UnixHost.Packages.@Vulners.IsTrend as T, UnixHost.Packages.@Vulners.Metrics.Exploitable as E, UnixHost.Packages.@Vulners.Metrics.HasPatch as P, UnixHost.Packages.@Vulners.Status as St) | filter(St in [\"new\",\"inProgress\",\"awaitingFix\",\"overdue\",\"stale\"]) | calc(if T = true then 1 else 0 as fT) | calc(if E = true then 1 else 0 as fE) | calc(if P = true then 1 else 0 as fP) | calc(if Score >= 9 then 1 else 0 as fC) | calc(if Score >= 7 then 1 else 0 as fH) | group(Soft, Ver, COUNT(*) as N, COUNTUNIQUE(HostId) as Hosts, MAX(Score) as MaxScore, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fP) as Patch, SUM(fC) as Crit, SUM(fH) as High) | sort(N desc)",
+    "groups": [
+      {
+        "soft": "OpenSSL",
+        "ver": "3.0.2",
+        "n": 8,
+        "hosts": 4,
+        "maxScore": 9,
+        "trend": 4,
+        "expl": 2,
+        "patch": 8,
+        "crit": 4,
+        "high": 8,
+        "risk": 78
+      },
+      {
+        "soft": "Тестовый продукт",
+        "ver": "1.0",
+        "n": 2,
+        "hosts": 1,
+        "maxScore": 7,
+        "trend": 0,
+        "expl": 0,
+        "patch": 2,
+        "crit": 0,
+        "high": 2,
+        "risk": 6
+      }
+    ],
+    "products": [
+      {
+        "soft": "OpenSSL",
+        "versions": 1,
+        "n": 8,
+        "hosts": 4,
+        "trend": 4,
+        "expl": 2,
+        "crit": 4,
+        "high": 8,
+        "maxScore": 9,
+        "risk": 78
+      },
+      {
+        "soft": "Тестовый продукт",
+        "versions": 1,
+        "n": 2,
+        "hosts": 1,
+        "trend": 0,
+        "expl": 0,
+        "crit": 0,
+        "high": 2,
+        "maxScore": 7,
+        "risk": 6
+      }
+    ],
+    "totalGroups": 2,
+    "limit": 300,
+    "truncated": false
+  },
+  "queueOs": {
+    "scope": "os",
+    "minScore": 0,
+    "pdql": "filter(Host.@NodeVulners and Host.@NodeVulners.Status in [\"new\",\"inProgress\",\"awaitingFix\",\"overdue\",\"stale\"]) | select(Host.OsName as Soft, Host.OsVersion as Ver, @Host, Host.@NodeVulners.Score as Score, Host.@NodeVulners.IsTrend as T, Host.@NodeVulners.Metrics.Exploitable as E, Host.@NodeVulners.Metrics.HasPatch as P, Host.@NodeVulners.Status as St) | filter(St in [\"new\",\"inProgress\",\"awaitingFix\",\"overdue\",\"stale\"]) | calc(if T = true then 1 else 0 as fT) | calc(if E = true then 1 else 0 as fE) | calc(if P = true then 1 else 0 as fP) | calc(if Score >= 9 then 1 else 0 as fC) | calc(if Score >= 7 then 1 else 0 as fH) | group(Soft, Ver, COUNT(*) as N, COUNTUNIQUE(@Host) as Hosts, MAX(Score) as MaxScore, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fP) as Patch, SUM(fC) as Crit, SUM(fH) as High) | sort(N desc)",
+    "groups": [
+      {
+        "soft": "OpenSSL",
+        "ver": "3.0.2",
+        "n": 8,
+        "hosts": 4,
+        "maxScore": 9,
+        "trend": 4,
+        "expl": 2,
+        "patch": 8,
+        "crit": 4,
+        "high": 8,
+        "risk": 78
+      },
+      {
+        "soft": "Тестовый продукт",
+        "ver": "1.0",
+        "n": 2,
+        "hosts": 1,
+        "maxScore": 7,
+        "trend": 0,
+        "expl": 0,
+        "patch": 2,
+        "crit": 0,
+        "high": 2,
+        "risk": 6
+      }
+    ],
+    "products": [
+      {
+        "soft": "OpenSSL",
+        "versions": 1,
+        "n": 8,
+        "hosts": 4,
+        "trend": 4,
+        "expl": 2,
+        "crit": 4,
+        "high": 8,
+        "maxScore": 9,
+        "risk": 78
+      },
+      {
+        "soft": "Тестовый продукт",
+        "versions": 1,
+        "n": 2,
+        "hosts": 1,
+        "trend": 0,
+        "expl": 0,
+        "crit": 0,
+        "high": 2,
+        "maxScore": 7,
+        "risk": 6
+      }
+    ],
+    "totalGroups": 2,
+    "limit": 300,
+    "truncated": false
+  },
+  "queueImages": {
+    "scope": "images",
+    "minScore": 0,
+    "pdql": "filter(ImageSet.Images.Packages.@Vulners and ImageSet.Images.Packages.@Vulners.Status in [\"new\",\"inProgress\",\"awaitingFix\",\"overdue\",\"stale\"]) | select(@ImageSet, ImageSet.Images.Packages.Name as Pkg, ImageSet.Images.Packages.Version as Ver, ImageSet.Images.Packages.@Vulners.Score as Score, ImageSet.Images.Packages.@Vulners.Status as St) | filter(St in [\"new\",\"inProgress\",\"awaitingFix\",\"overdue\",\"stale\"]) | calc(if Score >= 9 then 1 else 0 as fC) | calc(if Score >= 7 then 1 else 0 as fH) | group(@ImageSet, Pkg, Ver, COUNT(*) as N, MAX(Score) as MaxScore, SUM(fC) as Crit, SUM(fH) as High) | sort(N desc)",
+    "groups": [
+      {
+        "soft": " : ",
+        "ver": "3.0.2",
+        "image": " : ",
+        "pkg": " : ",
+        "n": 8,
+        "hosts": 4,
+        "maxScore": 9,
+        "trend": 4,
+        "expl": 2,
+        "patch": 8,
+        "crit": 4,
+        "high": 8,
+        "risk": 78
+      },
+      {
+        "soft": " : ",
+        "ver": "1.0",
+        "image": " : ",
+        "pkg": " : ",
+        "n": 2,
+        "hosts": 1,
+        "maxScore": 7,
+        "trend": 0,
+        "expl": 0,
+        "patch": 2,
+        "crit": 0,
+        "high": 2,
+        "risk": 6
+      }
+    ],
+    "products": [
+      {
+        "soft": " : ",
+        "versions": 2,
+        "n": 10,
+        "hosts": 5,
+        "trend": 4,
+        "expl": 2,
+        "crit": 4,
+        "high": 10,
+        "maxScore": 9,
+        "risk": 84
+      }
+    ],
+    "totalGroups": 2,
+    "limit": 300,
+    "truncated": false
+  },
+  "detail": {
+    "scope": "softs",
+    "soft": "OpenSSL",
+    "ver": "3.0.2",
+    "pdql": "filter(Host.Softs[Name = \"OpenSSL\" and Version = \"3.0.2\"] and Host.Softs.@NodeVulners.Status in [\"new\",\"inProgress\",\"awaitingFix\",\"overdue\",\"stale\"]) | select(@Host, Host.Softs.Name as Soft, Host.Softs.Version as Ver, Host.Softs.@NodeVulners.Id as Id, Host.Softs.@NodeVulners.CVEs.Item as CVE, Host.Softs.@NodeVulners.Score as Score, Host.Softs.@NodeVulners.IsTrend as T, Host.Softs.@NodeVulners.Metrics.Exploitable as E, Host.Softs.@NodeVulners.Status as St) | filter(Soft = \"OpenSSL\" and Ver = \"3.0.2\" and St in [\"new\",\"inProgress\",\"awaitingFix\",\"overdue\",\"stale\"])",
+    "rows": 8,
+    "rawRows": 8,
+    "truncated": false,
+    "hosts": [
+      {
+        "host": "test-host-1.example",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "n": 1,
+        "maxScore": 9
+      },
+      {
+        "host": "test-host-2.example",
+        "id": "00000000-0000-4000-8000-000000000002",
+        "n": 1,
+        "maxScore": 8.5
+      },
+      {
+        "host": "test-host-3.example",
+        "id": "00000000-0000-4000-8000-000000000003",
+        "n": 1,
+        "maxScore": 8
+      },
+      {
+        "host": "test-host-4.example",
+        "id": "00000000-0000-4000-8000-000000000004",
+        "n": 1,
+        "maxScore": 7.5
+      },
+      {
+        "host": "test-host-5.example",
+        "id": "00000000-0000-4000-8000-000000000005",
+        "n": 1,
+        "maxScore": 7
+      },
+      {
+        "host": "test-host-6.example",
+        "id": "00000000-0000-4000-8000-000000000006",
+        "n": 1,
+        "maxScore": 6.5
+      },
+      {
+        "host": "test-host-7.example",
+        "id": "00000000-0000-4000-8000-000000000007",
+        "n": 1,
+        "maxScore": 6
+      },
+      {
+        "host": "test-host-8.example",
+        "id": "00000000-0000-4000-8000-000000000008",
+        "n": 1,
+        "maxScore": 5.5
+      }
+    ],
+    "cves": [
+      {
+        "cve": "CVE-2020-1472",
+        "n": 4,
+        "score": 9,
+        "trend": true,
+        "exploit": true,
+        "vulnId": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+      },
+      {
+        "cve": "CVE-2022-3602",
+        "n": 4,
+        "score": 8.5,
+        "trend": false,
+        "exploit": true,
+        "vulnId": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+      }
+    ],
+    "ids": [
+      "00000000000000000000000000000001_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000002_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000003_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000004_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000005_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000006_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000007_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000008_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+    ]
+  },
+  "detailPkg": {
+    "scope": "packages",
+    "soft": "OpenSSL",
+    "ver": "3.0.2",
+    "pdql": "filter(UnixHost.Packages[Name = \"OpenSSL\" and Version = \"3.0.2\"] and UnixHost.Packages.@Vulners.Status in [\"new\",\"inProgress\",\"awaitingFix\",\"overdue\",\"stale\"]) | select(UnixHost.@Id as HostId, UnixHost.Fqdn as Host, UnixHost.IpAddress as Ip, UnixHost.Packages.Name as Soft, UnixHost.Packages.Version as Ver, UnixHost.Packages.@Vulners.Id as Id, UnixHost.Packages.@Vulners.CVEs.Item as CVE, UnixHost.Packages.@Vulners.Score as Score, UnixHost.Packages.@Vulners.IsTrend as T, UnixHost.Packages.@Vulners.Metrics.Exploitable as E, UnixHost.Packages.@Vulners.Status as St) | filter(Soft = \"OpenSSL\" and Ver = \"3.0.2\" and St in [\"new\",\"inProgress\",\"awaitingFix\",\"overdue\",\"stale\"])",
+    "rows": 8,
+    "rawRows": 8,
+    "truncated": false,
+    "hosts": [
+      {
+        "host": "test-host-1.example",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "n": 1,
+        "maxScore": 9
+      },
+      {
+        "host": "test-host-2.example",
+        "id": "00000000-0000-4000-8000-000000000002",
+        "n": 1,
+        "maxScore": 8.5
+      },
+      {
+        "host": "test-host-3.example",
+        "id": "00000000-0000-4000-8000-000000000003",
+        "n": 1,
+        "maxScore": 8
+      },
+      {
+        "host": "test-host-4.example",
+        "id": "00000000-0000-4000-8000-000000000004",
+        "n": 1,
+        "maxScore": 7.5
+      },
+      {
+        "host": "test-host-5.example",
+        "id": "00000000-0000-4000-8000-000000000005",
+        "n": 1,
+        "maxScore": 7
+      },
+      {
+        "host": "test-host-6.example",
+        "id": "00000000-0000-4000-8000-000000000006",
+        "n": 1,
+        "maxScore": 6.5
+      },
+      {
+        "host": "test-host-7.example",
+        "id": "00000000-0000-4000-8000-000000000007",
+        "n": 1,
+        "maxScore": 6
+      },
+      {
+        "host": "test-host-8.example",
+        "id": "00000000-0000-4000-8000-000000000008",
+        "n": 1,
+        "maxScore": 5.5
+      }
+    ],
+    "cves": [
+      {
+        "cve": "CVE-2020-1472",
+        "n": 4,
+        "score": 9,
+        "trend": true,
+        "exploit": true,
+        "vulnId": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+      },
+      {
+        "cve": "CVE-2022-3602",
+        "n": 4,
+        "score": 8.5,
+        "trend": false,
+        "exploit": true,
+        "vulnId": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+      }
+    ],
+    "ids": [
+      "00000000000000000000000000000001_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000002_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000003_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000004_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000005_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000006_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000007_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000008_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+    ]
+  },
+  "detailOs": {
+    "scope": "os",
+    "soft": "OpenSSL",
+    "ver": "3.0.2",
+    "pdql": "filter(Host.OsName = \"OpenSSL\" and Host.OsVersion = \"3.0.2\" and Host.@NodeVulners and Host.@NodeVulners.Status in [\"new\",\"inProgress\",\"awaitingFix\",\"overdue\",\"stale\"]) | select(@Host, Host.OsName as Soft, Host.OsVersion as Ver, Host.@NodeVulners.Id as Id, Host.@NodeVulners.CVEs.Item as CVE, Host.@NodeVulners.Score as Score, Host.@NodeVulners.IsTrend as T, Host.@NodeVulners.Metrics.Exploitable as E, Host.@NodeVulners.Status as St) | filter(St in [\"new\",\"inProgress\",\"awaitingFix\",\"overdue\",\"stale\"])",
+    "rows": 8,
+    "rawRows": 8,
+    "truncated": false,
+    "hosts": [
+      {
+        "host": "test-host-1.example",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "n": 1,
+        "maxScore": 9
+      },
+      {
+        "host": "test-host-2.example",
+        "id": "00000000-0000-4000-8000-000000000002",
+        "n": 1,
+        "maxScore": 8.5
+      },
+      {
+        "host": "test-host-3.example",
+        "id": "00000000-0000-4000-8000-000000000003",
+        "n": 1,
+        "maxScore": 8
+      },
+      {
+        "host": "test-host-4.example",
+        "id": "00000000-0000-4000-8000-000000000004",
+        "n": 1,
+        "maxScore": 7.5
+      },
+      {
+        "host": "test-host-5.example",
+        "id": "00000000-0000-4000-8000-000000000005",
+        "n": 1,
+        "maxScore": 7
+      },
+      {
+        "host": "test-host-6.example",
+        "id": "00000000-0000-4000-8000-000000000006",
+        "n": 1,
+        "maxScore": 6.5
+      },
+      {
+        "host": "test-host-7.example",
+        "id": "00000000-0000-4000-8000-000000000007",
+        "n": 1,
+        "maxScore": 6
+      },
+      {
+        "host": "test-host-8.example",
+        "id": "00000000-0000-4000-8000-000000000008",
+        "n": 1,
+        "maxScore": 5.5
+      }
+    ],
+    "cves": [
+      {
+        "cve": "CVE-2020-1472",
+        "n": 4,
+        "score": 9,
+        "trend": true,
+        "exploit": true,
+        "vulnId": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+      },
+      {
+        "cve": "CVE-2022-3602",
+        "n": 4,
+        "score": 8.5,
+        "trend": false,
+        "exploit": true,
+        "vulnId": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+      }
+    ],
+    "ids": [
+      "00000000000000000000000000000001_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000002_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000003_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000004_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000005_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000006_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000007_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000008_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+    ]
+  },
+  "detailImages": {
+    "scope": "images",
+    "soft": "OpenSSL",
+    "ver": "3.0.2",
+    "pdql": "filter(ImageSet.Images.Packages[Name = \"OpenSSL\" and Version = \"3.0.2\"] and ImageSet.Images.Packages.@Vulners.Status in [\"new\",\"inProgress\",\"awaitingFix\",\"overdue\",\"stale\"]) | select(@ImageSet, ImageSet.Images.Packages.Name as Soft, ImageSet.Images.Packages.Version as Ver, ImageSet.Images.Packages.@Vulners.Id as Id, ImageSet.Images.Packages.@Vulners.CVEs.Item as CVE, ImageSet.Images.Packages.@Vulners.Score as Score, ImageSet.Images.Packages.@Vulners.Status as St) | filter(Soft = \"OpenSSL\" and Ver = \"3.0.2\" and St in [\"new\",\"inProgress\",\"awaitingFix\",\"overdue\",\"stale\"])",
+    "rows": 8,
+    "rawRows": 8,
+    "truncated": false,
+    "hosts": [
+      {
+        "host": "",
+        "id": "",
+        "n": 8,
+        "maxScore": 9
+      }
+    ],
+    "cves": [
+      {
+        "cve": "CVE-2020-1472",
+        "n": 4,
+        "score": 9,
+        "trend": true,
+        "exploit": true,
+        "vulnId": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+      },
+      {
+        "cve": "CVE-2022-3602",
+        "n": 4,
+        "score": 8.5,
+        "trend": false,
+        "exploit": true,
+        "vulnId": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+      }
+    ],
+    "ids": [
+      "00000000000000000000000000000001_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000002_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000003_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000004_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000005_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000006_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000007_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+      "00000000000000000000000000000008_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+    ]
+  },
+  "drillOpen": {
+    "items": [
+      {
+        "@Host": "test-host-1.example",
+        "HostId": "00000000-0000-4000-8000-000000000001",
+        "Host": "test-host-1.example",
+        "Ip": "192.0.2.1",
+        "Id": "00000000000000000000000000000001_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+        "Name": "Тестовая уязвимость",
+        "CVE": "CVE-2020-1472",
+        "Score": 9,
+        "Sev": "critical",
+        "St": "new",
+        "Found": "2026-01-01T00:00:00Z",
+        "T": true,
+        "E": true,
+        "P": true,
+        "Imp": "H",
+        "OS": "Windows 2022",
+        "Reason": "acceptedAsLowRisk",
+        "Note": "Тест",
+        "PatchName": "KB5122882",
+        "hostId": "00000000-0000-4000-8000-000000000001",
+        "host": "test-host-1.example",
+        "vulnId": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+      },
+      {
+        "@Host": "test-host-2.example",
+        "HostId": "00000000-0000-4000-8000-000000000002",
+        "Host": "test-host-2.example",
+        "Ip": "192.0.2.2",
+        "Id": "00000000000000000000000000000002_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+        "Name": "Тестовая уязвимость",
+        "CVE": "CVE-2022-3602",
+        "Score": 8.5,
+        "Sev": "critical",
+        "St": "new",
+        "Found": "2026-02-02T00:00:00Z",
+        "T": false,
+        "E": true,
+        "P": true,
+        "Imp": "H",
+        "OS": "Windows 2022",
+        "Reason": "acceptedAsLowRisk",
+        "Note": "Тест",
+        "PatchName": "KB5122882",
+        "hostId": "00000000-0000-4000-8000-000000000002",
+        "host": "test-host-2.example",
+        "vulnId": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+      },
+      {
+        "@Host": "test-host-3.example",
+        "HostId": "00000000-0000-4000-8000-000000000003",
+        "Host": "test-host-3.example",
+        "Ip": "192.0.2.3",
+        "Id": "00000000000000000000000000000003_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+        "Name": "Тестовая уязвимость",
+        "CVE": "CVE-2020-1472",
+        "Score": 8,
+        "Sev": "high",
+        "St": "new",
+        "Found": "2026-03-03T00:00:00Z",
+        "T": true,
+        "E": true,
+        "P": true,
+        "Imp": "H",
+        "OS": "Windows 2022",
+        "Reason": "acceptedAsLowRisk",
+        "Note": "Тест",
+        "PatchName": "KB5122882",
+        "hostId": "00000000-0000-4000-8000-000000000003",
+        "host": "test-host-3.example",
+        "vulnId": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+      },
+      {
+        "@Host": "test-host-4.example",
+        "HostId": "00000000-0000-4000-8000-000000000004",
+        "Host": "test-host-4.example",
+        "Ip": "192.0.2.4",
+        "Id": "00000000000000000000000000000004_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+        "Name": "Тестовая уязвимость",
+        "CVE": "CVE-2022-3602",
+        "Score": 7.5,
+        "Sev": "high",
+        "St": "new",
+        "Found": "2026-01-04T00:00:00Z",
+        "T": false,
+        "E": true,
+        "P": true,
+        "Imp": "H",
+        "OS": "Windows 2022",
+        "Reason": "acceptedAsLowRisk",
+        "Note": "Тест",
+        "PatchName": "KB5122882",
+        "hostId": "00000000-0000-4000-8000-000000000004",
+        "host": "test-host-4.example",
+        "vulnId": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+      },
+      {
+        "@Host": "test-host-5.example",
+        "HostId": "00000000-0000-4000-8000-000000000005",
+        "Host": "test-host-5.example",
+        "Ip": "192.0.2.5",
+        "Id": "00000000000000000000000000000005_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+        "Name": "Тестовая уязвимость",
+        "CVE": "CVE-2020-1472",
+        "Score": 7,
+        "Sev": "high",
+        "St": "new",
+        "Found": "2026-02-05T00:00:00Z",
+        "T": true,
+        "E": true,
+        "P": true,
+        "Imp": "H",
+        "OS": "Windows 2022",
+        "Reason": "acceptedAsLowRisk",
+        "Note": "Тест",
+        "PatchName": "KB5122882",
+        "hostId": "00000000-0000-4000-8000-000000000005",
+        "host": "test-host-5.example",
+        "vulnId": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+      },
+      {
+        "@Host": "test-host-6.example",
+        "HostId": "00000000-0000-4000-8000-000000000006",
+        "Host": "test-host-6.example",
+        "Ip": "192.0.2.6",
+        "Id": "00000000000000000000000000000006_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+        "Name": "Тестовая уязвимость",
+        "CVE": "CVE-2022-3602",
+        "Score": 6.5,
+        "Sev": "high",
+        "St": "new",
+        "Found": "2026-03-06T00:00:00Z",
+        "T": false,
+        "E": true,
+        "P": true,
+        "Imp": "H",
+        "OS": "Windows 2022",
+        "Reason": "acceptedAsLowRisk",
+        "Note": "Тест",
+        "PatchName": "KB5122882",
+        "hostId": "00000000-0000-4000-8000-000000000006",
+        "host": "test-host-6.example",
+        "vulnId": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+      },
+      {
+        "@Host": "test-host-7.example",
+        "HostId": "00000000-0000-4000-8000-000000000007",
+        "Host": "test-host-7.example",
+        "Ip": "192.0.2.7",
+        "Id": "00000000000000000000000000000007_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+        "Name": "Тестовая уязвимость",
+        "CVE": "CVE-2020-1472",
+        "Score": 6,
+        "Sev": "high",
+        "St": "new",
+        "Found": "2026-01-07T00:00:00Z",
+        "T": true,
+        "E": true,
+        "P": true,
+        "Imp": "H",
+        "OS": "Windows 2022",
+        "Reason": "acceptedAsLowRisk",
+        "Note": "Тест",
+        "PatchName": "KB5122882",
+        "hostId": "00000000-0000-4000-8000-000000000007",
+        "host": "test-host-7.example",
+        "vulnId": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+      },
+      {
+        "@Host": "test-host-8.example",
+        "HostId": "00000000-0000-4000-8000-000000000008",
+        "Host": "test-host-8.example",
+        "Ip": "192.0.2.8",
+        "Id": "00000000000000000000000000000008_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+        "Name": "Тестовая уязвимость",
+        "CVE": "CVE-2022-3602",
+        "Score": 5.5,
+        "Sev": "high",
+        "St": "new",
+        "Found": "2026-02-08T00:00:00Z",
+        "T": false,
+        "E": true,
+        "P": true,
+        "Imp": "H",
+        "OS": "Windows 2022",
+        "Reason": "acceptedAsLowRisk",
+        "Note": "Тест",
+        "PatchName": "KB5122882",
+        "hostId": "00000000-0000-4000-8000-000000000008",
+        "host": "test-host-8.example",
+        "vulnId": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+      }
+    ],
+    "truncated": false,
+    "pdql": "test"
+  },
+  "exclusions": {
+    "items": [
+      {
+        "host": "test-host-1.example",
+        "hostId": "00000000-0000-4000-8000-000000000001",
+        "imp": "H",
+        "name": "Тестовая уязвимость",
+        "cve": "CVE-2020-1472",
+        "cves": [
+          "CVE-2020-1472"
+        ],
+        "score": 9,
+        "reason": "acceptedAsLowRisk",
+        "note": "Тест",
+        "trend": true,
+        "expl": true,
+        "danger": false,
+        "found": "2026-01-01T00:00:00Z",
+        "id": "00000000000000000000000000000001_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+      },
+      {
+        "host": "test-host-2.example",
+        "hostId": "00000000-0000-4000-8000-000000000002",
+        "imp": "H",
+        "name": "Тестовая уязвимость",
+        "cve": "CVE-2022-3602",
+        "cves": [
+          "CVE-2022-3602"
+        ],
+        "score": 8.5,
+        "reason": "acceptedAsLowRisk",
+        "note": "Тест",
+        "trend": false,
+        "expl": true,
+        "danger": false,
+        "found": "2026-02-02T00:00:00Z",
+        "id": "00000000000000000000000000000002_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+      },
+      {
+        "host": "test-host-3.example",
+        "hostId": "00000000-0000-4000-8000-000000000003",
+        "imp": "H",
+        "name": "Тестовая уязвимость",
+        "cve": "CVE-2020-1472",
+        "cves": [
+          "CVE-2020-1472"
+        ],
+        "score": 8,
+        "reason": "acceptedAsLowRisk",
+        "note": "Тест",
+        "trend": true,
+        "expl": true,
+        "danger": false,
+        "found": "2026-03-03T00:00:00Z",
+        "id": "00000000000000000000000000000003_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+      },
+      {
+        "host": "test-host-4.example",
+        "hostId": "00000000-0000-4000-8000-000000000004",
+        "imp": "H",
+        "name": "Тестовая уязвимость",
+        "cve": "CVE-2022-3602",
+        "cves": [
+          "CVE-2022-3602"
+        ],
+        "score": 7.5,
+        "reason": "acceptedAsLowRisk",
+        "note": "Тест",
+        "trend": false,
+        "expl": true,
+        "danger": false,
+        "found": "2026-01-04T00:00:00Z",
+        "id": "00000000000000000000000000000004_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+      },
+      {
+        "host": "test-host-5.example",
+        "hostId": "00000000-0000-4000-8000-000000000005",
+        "imp": "H",
+        "name": "Тестовая уязвимость",
+        "cve": "CVE-2020-1472",
+        "cves": [
+          "CVE-2020-1472"
+        ],
+        "score": 7,
+        "reason": "acceptedAsLowRisk",
+        "note": "Тест",
+        "trend": true,
+        "expl": true,
+        "danger": false,
+        "found": "2026-02-05T00:00:00Z",
+        "id": "00000000000000000000000000000005_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+      },
+      {
+        "host": "test-host-6.example",
+        "hostId": "00000000-0000-4000-8000-000000000006",
+        "imp": "H",
+        "name": "Тестовая уязвимость",
+        "cve": "CVE-2022-3602",
+        "cves": [
+          "CVE-2022-3602"
+        ],
+        "score": 6.5,
+        "reason": "acceptedAsLowRisk",
+        "note": "Тест",
+        "trend": false,
+        "expl": true,
+        "danger": false,
+        "found": "2026-03-06T00:00:00Z",
+        "id": "00000000000000000000000000000006_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+      },
+      {
+        "host": "test-host-7.example",
+        "hostId": "00000000-0000-4000-8000-000000000007",
+        "imp": "H",
+        "name": "Тестовая уязвимость",
+        "cve": "CVE-2020-1472",
+        "cves": [
+          "CVE-2020-1472"
+        ],
+        "score": 6,
+        "reason": "acceptedAsLowRisk",
+        "note": "Тест",
+        "trend": true,
+        "expl": true,
+        "danger": false,
+        "found": "2026-01-07T00:00:00Z",
+        "id": "00000000000000000000000000000007_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+      },
+      {
+        "host": "test-host-8.example",
+        "hostId": "00000000-0000-4000-8000-000000000008",
+        "imp": "H",
+        "name": "Тестовая уязвимость",
+        "cve": "CVE-2022-3602",
+        "cves": [
+          "CVE-2022-3602"
+        ],
+        "score": 5.5,
+        "reason": "acceptedAsLowRisk",
+        "note": "Тест",
+        "trend": false,
+        "expl": true,
+        "danger": false,
+        "found": "2026-02-08T00:00:00Z",
+        "id": "00000000000000000000000000000008_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+      }
+    ],
+    "total": 8,
+    "truncated": false,
+    "byReason": [
+      {
+        "reason": "acceptedAsLowRisk",
+        "n": 8,
+        "trend": 4,
+        "expl": 8,
+        "highImp": 8,
+        "noNote": 0
+      }
+    ],
+    "risky": [
+      {
+        "host": "test-host-1.example",
+        "hostId": "00000000-0000-4000-8000-000000000001",
+        "imp": "H",
+        "name": "Тестовая уязвимость",
+        "cve": "CVE-2020-1472",
+        "cves": [
+          "CVE-2020-1472"
+        ],
+        "score": 9,
+        "reason": "acceptedAsLowRisk",
+        "note": "Тест",
+        "trend": true,
+        "expl": true,
+        "danger": false,
+        "found": "2026-01-01T00:00:00Z",
+        "id": "00000000000000000000000000000001_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+      },
+      {
+        "host": "test-host-3.example",
+        "hostId": "00000000-0000-4000-8000-000000000003",
+        "imp": "H",
+        "name": "Тестовая уязвимость",
+        "cve": "CVE-2020-1472",
+        "cves": [
+          "CVE-2020-1472"
+        ],
+        "score": 8,
+        "reason": "acceptedAsLowRisk",
+        "note": "Тест",
+        "trend": true,
+        "expl": true,
+        "danger": false,
+        "found": "2026-03-03T00:00:00Z",
+        "id": "00000000000000000000000000000003_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+      },
+      {
+        "host": "test-host-5.example",
+        "hostId": "00000000-0000-4000-8000-000000000005",
+        "imp": "H",
+        "name": "Тестовая уязвимость",
+        "cve": "CVE-2020-1472",
+        "cves": [
+          "CVE-2020-1472"
+        ],
+        "score": 7,
+        "reason": "acceptedAsLowRisk",
+        "note": "Тест",
+        "trend": true,
+        "expl": true,
+        "danger": false,
+        "found": "2026-02-05T00:00:00Z",
+        "id": "00000000000000000000000000000005_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+      },
+      {
+        "host": "test-host-7.example",
+        "hostId": "00000000-0000-4000-8000-000000000007",
+        "imp": "H",
+        "name": "Тестовая уязвимость",
+        "cve": "CVE-2020-1472",
+        "cves": [
+          "CVE-2020-1472"
+        ],
+        "score": 6,
+        "reason": "acceptedAsLowRisk",
+        "note": "Тест",
+        "trend": true,
+        "expl": true,
+        "danger": false,
+        "found": "2026-01-07T00:00:00Z",
+        "id": "00000000000000000000000000000007_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+      },
+      {
+        "host": "test-host-2.example",
+        "hostId": "00000000-0000-4000-8000-000000000002",
+        "imp": "H",
+        "name": "Тестовая уязвимость",
+        "cve": "CVE-2022-3602",
+        "cves": [
+          "CVE-2022-3602"
+        ],
+        "score": 8.5,
+        "reason": "acceptedAsLowRisk",
+        "note": "Тест",
+        "trend": false,
+        "expl": true,
+        "danger": false,
+        "found": "2026-02-02T00:00:00Z",
+        "id": "00000000000000000000000000000002_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+      },
+      {
+        "host": "test-host-4.example",
+        "hostId": "00000000-0000-4000-8000-000000000004",
+        "imp": "H",
+        "name": "Тестовая уязвимость",
+        "cve": "CVE-2022-3602",
+        "cves": [
+          "CVE-2022-3602"
+        ],
+        "score": 7.5,
+        "reason": "acceptedAsLowRisk",
+        "note": "Тест",
+        "trend": false,
+        "expl": true,
+        "danger": false,
+        "found": "2026-01-04T00:00:00Z",
+        "id": "00000000000000000000000000000004_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+      },
+      {
+        "host": "test-host-6.example",
+        "hostId": "00000000-0000-4000-8000-000000000006",
+        "imp": "H",
+        "name": "Тестовая уязвимость",
+        "cve": "CVE-2022-3602",
+        "cves": [
+          "CVE-2022-3602"
+        ],
+        "score": 6.5,
+        "reason": "acceptedAsLowRisk",
+        "note": "Тест",
+        "trend": false,
+        "expl": true,
+        "danger": false,
+        "found": "2026-03-06T00:00:00Z",
+        "id": "00000000000000000000000000000006_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+      },
+      {
+        "host": "test-host-8.example",
+        "hostId": "00000000-0000-4000-8000-000000000008",
+        "imp": "H",
+        "name": "Тестовая уязвимость",
+        "cve": "CVE-2022-3602",
+        "cves": [
+          "CVE-2022-3602"
+        ],
+        "score": 5.5,
+        "reason": "acceptedAsLowRisk",
+        "note": "Тест",
+        "trend": false,
+        "expl": true,
+        "danger": false,
+        "found": "2026-02-08T00:00:00Z",
+        "id": "00000000000000000000000000000008_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+      }
+    ],
+    "groups": [
+      {
+        "key": "CVE-2020-1472",
+        "cve": "CVE-2020-1472",
+        "name": "Тестовая уязвимость",
+        "n": 4,
+        "hosts": 4,
+        "score": 9,
+        "trend": true,
+        "expl": true,
+        "ids": [
+          "00000000000000000000000000000001_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+          "00000000000000000000000000000003_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+          "00000000000000000000000000000005_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+          "00000000000000000000000000000007_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+        ]
+      },
+      {
+        "key": "CVE-2022-3602",
+        "cve": "CVE-2022-3602",
+        "name": "Тестовая уязвимость",
+        "n": 4,
+        "hosts": 4,
+        "score": 8.5,
+        "trend": false,
+        "expl": true,
+        "ids": [
+          "00000000000000000000000000000002_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+          "00000000000000000000000000000004_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+          "00000000000000000000000000000006_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+          "00000000000000000000000000000008_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc"
+        ]
+      }
+    ],
+    "pdql": "filter(Host.@Vulners) | select(@Host, Host.@Importance as Imp, Host.@Vulners as Name, Host.@Vulners.CVEs.Item as CVE, Host.@Vulners.Score as Score, Host.@Vulners.Status as St, Host.@Vulners.StatusReason as Reason, Host.@Vulners.StatusComment as Note, Host.@Vulners.IsTrend as T, Host.@Vulners.Metrics.Exploitable as E, Host.@Vulners.IsDanger as D, Host.@Vulners.DiscoveryTime as Found, Host.@Vulners.Id as Id) | filter(St = \"excluded\")"
+  },
+  "assetRisk": {
+    "assets": [
+      {
+        "host": "test-host-1.example",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "imp": "H",
+        "os": "Windows 2022",
+        "type": "Server",
+        "audit": "2026-01-01",
+        "n": 8,
+        "crit": 2,
+        "high": 6,
+        "med": 0,
+        "low": 0,
+        "trend": 2,
+        "expl": 4,
+        "danger": 0,
+        "rce": 0,
+        "maxScore": 9,
+        "avgScore": 8,
+        "scoreSum": 64,
+        "kev": 0,
+        "staleScan": true,
+        "I": 0.52,
+        "kK": 0.4,
+        "fstec": 0,
+        "fstecMax": 3.3695999999999997,
+        "fstecLevel": "medium",
+        "cE": 169,
+        "cV": 130,
+        "cT": 46,
+        "cF": 118,
+        "ctx": 1.26,
+        "raw": 463,
+        "risk": 583,
+        "zone": "high",
+        "components": [
+          [
+            "экспозиция",
+            169,
+            400
+          ],
+          [
+            "опасность",
+            130,
+            150
+          ],
+          [
+            "угроза",
+            46,
+            250
+          ],
+          [
+            "ФСТЭК",
+            118,
+            200
+          ]
+        ],
+        "drivers": [
+          [
+            "экспозиция",
+            36.50107991360691
+          ],
+          [
+            "опасность",
+            28.077753779697623
+          ],
+          [
+            "ФСТЭК",
+            25.48596112311015
+          ],
+          [
+            "угроза",
+            9.935205183585314
+          ]
+        ],
+        "impWeight": 1.26,
+        "why": "2 трендовых, 4 с эксплойтом, 2 critical, скан старше 30 дн"
+      },
+      {
+        "host": "test-host-2.example",
+        "id": "00000000-0000-4000-8000-000000000002",
+        "imp": "H",
+        "os": "Windows 2022",
+        "type": "Server",
+        "audit": "2026-01-01",
+        "n": 8,
+        "crit": 2,
+        "high": 6,
+        "med": 0,
+        "low": 0,
+        "trend": 2,
+        "expl": 4,
+        "danger": 0,
+        "rce": 0,
+        "maxScore": 9,
+        "avgScore": 8,
+        "scoreSum": 64,
+        "kev": 0,
+        "staleScan": true,
+        "I": 0.52,
+        "kK": 0.4,
+        "fstec": 0,
+        "fstecMax": 3.3695999999999997,
+        "fstecLevel": "medium",
+        "cE": 169,
+        "cV": 130,
+        "cT": 46,
+        "cF": 118,
+        "ctx": 1.26,
+        "raw": 463,
+        "risk": 583,
+        "zone": "high",
+        "components": [
+          [
+            "экспозиция",
+            169,
+            400
+          ],
+          [
+            "опасность",
+            130,
+            150
+          ],
+          [
+            "угроза",
+            46,
+            250
+          ],
+          [
+            "ФСТЭК",
+            118,
+            200
+          ]
+        ],
+        "drivers": [
+          [
+            "экспозиция",
+            36.50107991360691
+          ],
+          [
+            "опасность",
+            28.077753779697623
+          ],
+          [
+            "ФСТЭК",
+            25.48596112311015
+          ],
+          [
+            "угроза",
+            9.935205183585314
+          ]
+        ],
+        "impWeight": 1.26,
+        "why": "2 трендовых, 4 с эксплойтом, 2 critical, скан старше 30 дн"
+      },
+      {
+        "host": "test-host-3.example",
+        "id": "00000000-0000-4000-8000-000000000003",
+        "imp": "H",
+        "os": "Windows 2022",
+        "type": "Server",
+        "audit": "2026-01-01",
+        "n": 8,
+        "crit": 2,
+        "high": 6,
+        "med": 0,
+        "low": 0,
+        "trend": 2,
+        "expl": 4,
+        "danger": 0,
+        "rce": 0,
+        "maxScore": 9,
+        "avgScore": 8,
+        "scoreSum": 64,
+        "kev": 0,
+        "staleScan": true,
+        "I": 0.52,
+        "kK": 0.4,
+        "fstec": 0,
+        "fstecMax": 3.3695999999999997,
+        "fstecLevel": "medium",
+        "cE": 169,
+        "cV": 130,
+        "cT": 46,
+        "cF": 118,
+        "ctx": 1.26,
+        "raw": 463,
+        "risk": 583,
+        "zone": "high",
+        "components": [
+          [
+            "экспозиция",
+            169,
+            400
+          ],
+          [
+            "опасность",
+            130,
+            150
+          ],
+          [
+            "угроза",
+            46,
+            250
+          ],
+          [
+            "ФСТЭК",
+            118,
+            200
+          ]
+        ],
+        "drivers": [
+          [
+            "экспозиция",
+            36.50107991360691
+          ],
+          [
+            "опасность",
+            28.077753779697623
+          ],
+          [
+            "ФСТЭК",
+            25.48596112311015
+          ],
+          [
+            "угроза",
+            9.935205183585314
+          ]
+        ],
+        "impWeight": 1.26,
+        "why": "2 трендовых, 4 с эксплойтом, 2 critical, скан старше 30 дн"
+      },
+      {
+        "host": "test-host-4.example",
+        "id": "00000000-0000-4000-8000-000000000004",
+        "imp": "H",
+        "os": "Windows 2022",
+        "type": "Server",
+        "audit": "2026-01-01",
+        "n": 8,
+        "crit": 2,
+        "high": 6,
+        "med": 0,
+        "low": 0,
+        "trend": 2,
+        "expl": 4,
+        "danger": 0,
+        "rce": 0,
+        "maxScore": 9,
+        "avgScore": 8,
+        "scoreSum": 64,
+        "kev": 0,
+        "staleScan": true,
+        "I": 0.52,
+        "kK": 0.4,
+        "fstec": 0,
+        "fstecMax": 3.3695999999999997,
+        "fstecLevel": "medium",
+        "cE": 169,
+        "cV": 130,
+        "cT": 46,
+        "cF": 118,
+        "ctx": 1.26,
+        "raw": 463,
+        "risk": 583,
+        "zone": "high",
+        "components": [
+          [
+            "экспозиция",
+            169,
+            400
+          ],
+          [
+            "опасность",
+            130,
+            150
+          ],
+          [
+            "угроза",
+            46,
+            250
+          ],
+          [
+            "ФСТЭК",
+            118,
+            200
+          ]
+        ],
+        "drivers": [
+          [
+            "экспозиция",
+            36.50107991360691
+          ],
+          [
+            "опасность",
+            28.077753779697623
+          ],
+          [
+            "ФСТЭК",
+            25.48596112311015
+          ],
+          [
+            "угроза",
+            9.935205183585314
+          ]
+        ],
+        "impWeight": 1.26,
+        "why": "2 трендовых, 4 с эксплойтом, 2 critical, скан старше 30 дн"
+      },
+      {
+        "host": "test-host-5.example",
+        "id": "00000000-0000-4000-8000-000000000005",
+        "imp": "H",
+        "os": "Windows 2022",
+        "type": "Server",
+        "audit": "2026-01-01",
+        "n": 8,
+        "crit": 2,
+        "high": 6,
+        "med": 0,
+        "low": 0,
+        "trend": 2,
+        "expl": 4,
+        "danger": 0,
+        "rce": 0,
+        "maxScore": 9,
+        "avgScore": 8,
+        "scoreSum": 64,
+        "kev": 0,
+        "staleScan": true,
+        "I": 0.52,
+        "kK": 0.4,
+        "fstec": 0,
+        "fstecMax": 3.3695999999999997,
+        "fstecLevel": "medium",
+        "cE": 169,
+        "cV": 130,
+        "cT": 46,
+        "cF": 118,
+        "ctx": 1.26,
+        "raw": 463,
+        "risk": 583,
+        "zone": "high",
+        "components": [
+          [
+            "экспозиция",
+            169,
+            400
+          ],
+          [
+            "опасность",
+            130,
+            150
+          ],
+          [
+            "угроза",
+            46,
+            250
+          ],
+          [
+            "ФСТЭК",
+            118,
+            200
+          ]
+        ],
+        "drivers": [
+          [
+            "экспозиция",
+            36.50107991360691
+          ],
+          [
+            "опасность",
+            28.077753779697623
+          ],
+          [
+            "ФСТЭК",
+            25.48596112311015
+          ],
+          [
+            "угроза",
+            9.935205183585314
+          ]
+        ],
+        "impWeight": 1.26,
+        "why": "2 трендовых, 4 с эксплойтом, 2 critical, скан старше 30 дн"
+      },
+      {
+        "host": "test-host-6.example",
+        "id": "00000000-0000-4000-8000-000000000006",
+        "imp": "H",
+        "os": "Windows 2022",
+        "type": "Server",
+        "audit": "2026-01-01",
+        "n": 8,
+        "crit": 2,
+        "high": 6,
+        "med": 0,
+        "low": 0,
+        "trend": 2,
+        "expl": 4,
+        "danger": 0,
+        "rce": 0,
+        "maxScore": 9,
+        "avgScore": 8,
+        "scoreSum": 64,
+        "kev": 0,
+        "staleScan": true,
+        "I": 0.52,
+        "kK": 0.4,
+        "fstec": 0,
+        "fstecMax": 3.3695999999999997,
+        "fstecLevel": "medium",
+        "cE": 169,
+        "cV": 130,
+        "cT": 46,
+        "cF": 118,
+        "ctx": 1.26,
+        "raw": 463,
+        "risk": 583,
+        "zone": "high",
+        "components": [
+          [
+            "экспозиция",
+            169,
+            400
+          ],
+          [
+            "опасность",
+            130,
+            150
+          ],
+          [
+            "угроза",
+            46,
+            250
+          ],
+          [
+            "ФСТЭК",
+            118,
+            200
+          ]
+        ],
+        "drivers": [
+          [
+            "экспозиция",
+            36.50107991360691
+          ],
+          [
+            "опасность",
+            28.077753779697623
+          ],
+          [
+            "ФСТЭК",
+            25.48596112311015
+          ],
+          [
+            "угроза",
+            9.935205183585314
+          ]
+        ],
+        "impWeight": 1.26,
+        "why": "2 трендовых, 4 с эксплойтом, 2 critical, скан старше 30 дн"
+      },
+      {
+        "host": "test-host-7.example",
+        "id": "00000000-0000-4000-8000-000000000007",
+        "imp": "H",
+        "os": "Windows 2022",
+        "type": "Server",
+        "audit": "2026-01-01",
+        "n": 8,
+        "crit": 2,
+        "high": 6,
+        "med": 0,
+        "low": 0,
+        "trend": 2,
+        "expl": 4,
+        "danger": 0,
+        "rce": 0,
+        "maxScore": 9,
+        "avgScore": 8,
+        "scoreSum": 64,
+        "kev": 0,
+        "staleScan": true,
+        "I": 0.52,
+        "kK": 0.4,
+        "fstec": 0,
+        "fstecMax": 3.3695999999999997,
+        "fstecLevel": "medium",
+        "cE": 169,
+        "cV": 130,
+        "cT": 46,
+        "cF": 118,
+        "ctx": 1.26,
+        "raw": 463,
+        "risk": 583,
+        "zone": "high",
+        "components": [
+          [
+            "экспозиция",
+            169,
+            400
+          ],
+          [
+            "опасность",
+            130,
+            150
+          ],
+          [
+            "угроза",
+            46,
+            250
+          ],
+          [
+            "ФСТЭК",
+            118,
+            200
+          ]
+        ],
+        "drivers": [
+          [
+            "экспозиция",
+            36.50107991360691
+          ],
+          [
+            "опасность",
+            28.077753779697623
+          ],
+          [
+            "ФСТЭК",
+            25.48596112311015
+          ],
+          [
+            "угроза",
+            9.935205183585314
+          ]
+        ],
+        "impWeight": 1.26,
+        "why": "2 трендовых, 4 с эксплойтом, 2 critical, скан старше 30 дн"
+      },
+      {
+        "host": "test-host-8.example",
+        "id": "00000000-0000-4000-8000-000000000008",
+        "imp": "H",
+        "os": "Windows 2022",
+        "type": "Server",
+        "audit": "2026-01-01",
+        "n": 8,
+        "crit": 2,
+        "high": 6,
+        "med": 0,
+        "low": 0,
+        "trend": 2,
+        "expl": 4,
+        "danger": 0,
+        "rce": 0,
+        "maxScore": 9,
+        "avgScore": 8,
+        "scoreSum": 64,
+        "kev": 0,
+        "staleScan": true,
+        "I": 0.52,
+        "kK": 0.4,
+        "fstec": 0,
+        "fstecMax": 3.3695999999999997,
+        "fstecLevel": "medium",
+        "cE": 169,
+        "cV": 130,
+        "cT": 46,
+        "cF": 118,
+        "ctx": 1.26,
+        "raw": 463,
+        "risk": 583,
+        "zone": "high",
+        "components": [
+          [
+            "экспозиция",
+            169,
+            400
+          ],
+          [
+            "опасность",
+            130,
+            150
+          ],
+          [
+            "угроза",
+            46,
+            250
+          ],
+          [
+            "ФСТЭК",
+            118,
+            200
+          ]
+        ],
+        "drivers": [
+          [
+            "экспозиция",
+            36.50107991360691
+          ],
+          [
+            "опасность",
+            28.077753779697623
+          ],
+          [
+            "ФСТЭК",
+            25.48596112311015
+          ],
+          [
+            "угроза",
+            9.935205183585314
+          ]
+        ],
+        "impWeight": 1.26,
+        "why": "2 трендовых, 4 с эксплойтом, 2 critical, скан старше 30 дн"
+      }
+    ],
+    "byImp": [
+      {
+        "key": "H",
+        "n": 8,
+        "risk": 4664,
+        "max": 583,
+        "trend": 16,
+        "avg": 583
+      }
+    ],
+    "byOs": [
+      {
+        "key": "Windows 2022",
+        "n": 8,
+        "risk": 4664,
+        "max": 583,
+        "trend": 16,
+        "avg": 583
+      }
+    ],
+    "byZone": [
+      {
+        "key": "high",
+        "n": 8,
+        "risk": 4664,
+        "max": 583,
+        "trend": 16,
+        "avg": 583
+      }
+    ],
+    "byType": [
+      {
+        "key": "Server",
+        "n": 8,
+        "risk": 4664,
+        "max": 583,
+        "trend": 16,
+        "avg": 583
+      }
+    ],
+    "weights": {
+      "E": 400,
+      "V": 150,
+      "T": 250,
+      "F": 200,
+      "impH": 1.2,
+      "impM": 1,
+      "impL": 0.8,
+      "impND": 0.9,
+      "stale": 1.05
+    },
+    "pdql": "filter(Host.@Vulners) | select(@Host, Host.@Importance as Imp, Host.OsName as OS, Host.HostType as Type, Host.@AuditTime as Audit, Host.@Vulners.Score as Score, Host.@Vulners.Status as St, Host.@Vulners.IsTrend as T, Host.@Vulners.Metrics.Exploitable as E, Host.@Vulners.IsDanger as D, Host.@Vulners.Impact.PrimaryType as Impact) | filter(St in [\"new\",\"inProgress\",\"awaitingFix\",\"overdue\",\"stale\"]) | calc(if Score >= 9 then 1 else 0 as fC) | calc(if Score >= 7 and Score < 9 then 1 else 0 as fH) | calc(if Score >= 4 and Score < 7 then 1 else 0 as fM) | calc(if Score < 4 then 1 else 0 as fL) | calc(if T = true then 1 else 0 as fT) | calc(if E = true then 1 else 0 as fE) | calc(if D = true then 1 else 0 as fD) | calc(if T = false and E = true then 1 else 0 as fEo) | calc(if T = false and E = false then 1 else 0 as fNo) | calc(if Impact = \"RCE\" or Impact = \"LPE\" then 1 else 0 as fRl) | calc(if Impact = \"DoS\" then 1 else 0 as fDos) | calc(if Impact = \"RCE\" or Impact = \"LPE\" or Impact = \"DoS\" then 0 else 1 as fOth) | calc(if Impact = \"RCE\" then 1 else 0 as fR) | calc(Score * fT as vTrend) | calc(Score * fEo as vExpl) | calc(Score * fNo as vRest) | calc(Score * fRl as vRce) | calc(Score * fDos as vDos) | calc(Score * fOth as vOther) | group(@Host, Imp, OS, Type, Audit, COUNT(*) as N, SUM(fC) as Crit, SUM(fH) as High, SUM(fM) as Med, SUM(fL) as Low, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fD) as Danger, SUM(fR) as Rce, MAX(Score) as MaxScore, AVG(Score) as AvgScore, SUM(vTrend) as SumTrend, SUM(vExpl) as SumExpl, SUM(vRest) as SumRest, SUM(vRce) as SumRce, SUM(vDos) as SumDos, SUM(vOther) as SumOther, SUM(Score) as ScoreSum)",
+    "truncated": false
+  },
+  "metrics": {
+    "generatedAt": "2026-11-19T12:00:00Z",
+    "sla": {
+      "crit": 1,
+      "high": 7,
+      "med": 30,
+      "low": 90
+    },
+    "statuses": [
+      {
+        "St": "new",
+        "N": 8
+      },
+      {
+        "St": "fixed",
+        "N": 2
+      }
+    ],
+    "slaRows": [
+      {
+        "Sev": "critical",
+        "Over": 1,
+        "Soon": 0,
+        "Age": "90+",
+        "N": 2
+      },
+      {
+        "Sev": "high",
+        "Over": 0,
+        "Soon": 1,
+        "Age": "8-30",
+        "N": 6
+      }
+    ],
+    "signals": [
+      {
+        "T": true,
+        "E": true,
+        "D": false,
+        "P": true,
+        "N": 8
+      }
+    ],
+    "assets": [
+      {
+        "Imp": "H",
+        "Scan": "Actual",
+        "Fresh": "fresh",
+        "N": 4
+      },
+      {
+        "Imp": "ND",
+        "Scan": "Obsolete",
+        "Fresh": "stale",
+        "N": 1
+      }
+    ],
+    "flow": [
+      {
+        "New7": 0,
+        "New30": 6,
+        "Fixed": 2,
+        "Excluded": 0,
+        "Total": 10
+      }
+    ],
+    "topHosts": [
+      {
+        "@Host": "test-host-1.example",
+        "HostId": "00000000-0000-4000-8000-000000000001",
+        "Imp": "H",
+        "CV": 64,
+        "OS": "Windows 2022"
+      }
+    ],
+    "trendTop": [
+      {
+        "CVE": "CVE-2020-1472",
+        "Score": 9,
+        "Hosts": 4,
+        "N": 8
+      }
+    ],
+    "pdql": {}
+  },
+  "images": [
+    {
+      "image": "test-image:1",
+      "id": "test-image",
+      "n": 8,
+      "maxScore": 9,
+      "crit": 2,
+      "high": 6
+    }
+  ],
+  "web": {
+    "items": [
+      {
+        "site": "https://test.example",
+        "siteId": "site1",
+        "name": "Тестовая веб-уязвимость",
+        "cve": "CVE-2024-6531",
+        "score": 9,
+        "sev": "critical",
+        "st": "new",
+        "found": "2026-01-01",
+        "id": "00000000000000000000000000000001_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cccccccccccccccccccccccccccccccc",
+        "vulnId": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+      }
+    ],
+    "sites": [
+      {
+        "site": "https://test.example",
+        "n": 1,
+        "crit": 1,
+        "high": 0,
+        "maxScore": 9
+      }
+    ],
+    "pdql": "test",
+    "truncated": false
+  },
+  "projects": {
+    "projects": [],
+    "pdql": "test"
+  },
+  "tagCoverage": [
+    {
+      "tag": "auto:os-windows",
+      "n": 4
+    }
+  ],
+  "passport": {
+    "title": "OpenSSL: тестовая уязвимость",
+    "description": "Тест",
+    "howToFix": "Обновите OpenSSL до версии 3.0.15"
+  },
+  "enrich": {
+    "cves": [
+      "CVE-2020-1472",
+      "CVE-2022-3602",
+      "CVE-2021-44228"
+    ],
+    "results": {
+      "CVE-2020-1472": {
+        "epss": {
+          "epss": 0.1,
+          "percentile": 0.9,
+          "date": "2026-11-18"
+        },
+        "kev": {
+          "dateAdded": "2021-11-03",
+          "vendor": "Microsoft",
+          "product": "Windows",
+          "dueDate": "2021-11-17"
+        },
+        "nvd": {
+          "description": "Тестовое описание",
+          "cwes": [],
+          "refs": []
+        },
+        "bdu": null,
+        "verdict": {
+          "level": "P2",
+          "title": "Приоритетное устранение",
+          "reasons": [
+            "Тестовый сигнал"
+          ],
+          "slaDays": 7
+        }
+      },
+      "CVE-2022-3602": {
+        "epss": {
+          "epss": 0.1,
+          "percentile": 0.9,
+          "date": "2026-11-18"
+        },
+        "kev": null,
+        "nvd": {
+          "description": "Тестовое описание",
+          "cwes": [],
+          "refs": []
+        },
+        "bdu": null,
+        "verdict": {
+          "level": "P2",
+          "title": "Приоритетное устранение",
+          "reasons": [
+            "Тестовый сигнал"
+          ],
+          "slaDays": 7
+        }
+      },
+      "CVE-2021-44228": {
+        "epss": {
+          "epss": 0.9,
+          "percentile": 0.99
+        },
+        "kev": {
+          "dateAdded": "2021-12-10",
+          "vendor": "Apache",
+          "product": "Log4j",
+          "dueDate": "2021-12-24"
+        },
+        "nvd": null,
+        "bdu": null,
+        "verdict": {
+          "level": "P0",
+          "title": "Немедленное устранение",
+          "reasons": [
+            "Тестовая запись KEV"
+          ],
+          "slaDays": 1
+        }
+      }
+    },
+    "meta": {
+      "kevDate": "2026-11-18",
+      "nvdSkipped": 0
+    }
+  }
+}

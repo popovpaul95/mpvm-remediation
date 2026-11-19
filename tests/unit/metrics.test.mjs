@@ -33,3 +33,11 @@ test('булевы сигналы в любом формате (D12), пусты
   const bad = VR.computeMetrics({ statuses: { error: 'x' }, slaRows: 'нет', signals: null, assets: 5, flow: undefined });
   assert.equal(bad.total, 0); assert.equal(bad.trend, 0); assert.equal(bad.new30, 0);
 });
+
+test('сбой сигналов или сведений об активах не превращается в нулевые показатели', async () => {
+  for (const field of ['signals', 'assets']) {
+    const { VR } = loadVR({ ext: () => ({ slaCritDays: 1, slaHighDays: 7, slaMedDays: 30, slaLowDays: 90 }) });
+    VR.pdql = async q => { if (field === 'signals' ? q.includes('group(T, E, D, P') : q.includes('group(Imp, Scan, Fresh')) throw new Error('Источник недоступен'); return { records: [] }; };
+    await assert.rejects(VR.metrics(), /Источник недоступен/);
+  }
+});

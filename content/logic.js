@@ -30,11 +30,12 @@
         + ' | calc(if T = true then 1 else 0 as fT) | calc(if E = true then 1 else 0 as fE) | calc(if P = true then 1 else 0 as fP) | calc(if Score >= 9 then 1 else 0 as fC) | calc(if Score >= 7 then 1 else 0 as fH)'
         + ' | group(Soft, Ver, COUNT(*) as N, COUNTUNIQUE(HostId) as Hosts, MAX(Score) as MaxScore, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fP) as Patch, SUM(fC) as Crit, SUM(fH) as High) | sort(N desc)';
     }
-    return `filter(Host.Softs.@NodeVulners and Host.Softs.@NodeVulners.Status in ${OPEN}${sc})`
-      + ' | select(Host.Softs.Name as Soft, Host.Softs.Version as Ver, @Host, Host.Softs.@NodeVulners.Score as Score, Host.Softs.@NodeVulners.IsTrend as T, Host.Softs.@NodeVulners.Metrics.Exploitable as E, Host.Softs.@NodeVulners.Metrics.HasPatch as P, Host.Softs.@NodeVulners.Status as St)'
+    // Для числа узлов достаточно ID: @Host дополнительно материализует представление актива.
+    // Фильтр статуса/оценки применяем к строкам ниже, без повторного обхода коллекции до select.
+    return 'select(Host.Softs.Name as Soft, Host.Softs.Version as Ver, Host.@Id as HostId, Host.Softs.@NodeVulners.Score as Score, Host.Softs.@NodeVulners.IsTrend as T, Host.Softs.@NodeVulners.Metrics.Exploitable as E, Host.Softs.@NodeVulners.Metrics.HasPatch as P, Host.Softs.@NodeVulners.Status as St)'
       + ` | filter(St in ${OPEN}${minScore > 0 ? ' and Score >= ' + minScore : ''})`
       + ' | calc(if T = true then 1 else 0 as fT) | calc(if E = true then 1 else 0 as fE) | calc(if P = true then 1 else 0 as fP) | calc(if Score >= 9 then 1 else 0 as fC) | calc(if Score >= 7 then 1 else 0 as fH)'
-      + ' | group(Soft, Ver, COUNT(*) as N, COUNTUNIQUE(@Host) as Hosts, MAX(Score) as MaxScore, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fP) as Patch, SUM(fC) as Crit, SUM(fH) as High) | sort(N desc)';
+      + ' | group(Soft, Ver, COUNT(*) as N, COUNTUNIQUE(HostId) as Hosts, MAX(Score) as MaxScore, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fP) as Patch, SUM(fC) as Crit, SUM(fH) as High) | sort(N desc)';
   }
   function detailPdql(scope, soft, ver) {
     if (scope === 'os') {
@@ -519,12 +520,14 @@
     const open = `Host.@Vulners.Status in ${OPEN}`;
     return {
       statuses: 'filter(Host.@Vulners) | select(Host.@Vulners.Status as St) | group(St, COUNT(*) as N)',
-      sla: `filter(Host.@Vulners and ${open}) | select(Host.@Vulners.SeverityRating as Sev, Host.@Vulners.DiscoveryTime as Found, Host.@Vulners.Status as St) | filter(St in ${OPEN})`
+      sla: `select(Host.@Vulners.SeverityRating as Sev, Host.@Vulners.DiscoveryTime as Found, Host.@Vulners.Status as St) | filter(St in ${OPEN})`
         + ` | calc(if (Sev = "critical" and Found < now()-${s.slaCritDays}d) or (Sev = "high" and Found < now()-${s.slaHighDays}d) or (Sev = "medium" and Found < now()-${s.slaMedDays}d) or (Sev = "low" and Found < now()-${s.slaLowDays}d) then 1 else 0 as Over)`
         // «Истекает»: прошло 80% срока (у Rapid7 это grace period)
         + ` | calc(if (Sev = "high" and Found < now()-${soon(s.slaHighDays)}d) or (Sev = "medium" and Found < now()-${soon(s.slaMedDays)}d) or (Sev = "low" and Found < now()-${soon(s.slaLowDays)}d) then 1 else 0 as Soon)`
         + ' | calc(if Found > now()-7d then "0-7" else if Found > now()-30d then "8-30" else if Found > now()-90d then "31-90" else "90+" as Age) | group(Sev, Over, Soon, Age, COUNT(*) as N)',
-      signals: `filter(Host.@Vulners and ${open}) | select(Host.@Vulners.IsTrend as T, Host.@Vulners.Metrics.Exploitable as E, Host.@Vulners.IsDanger as D, Host.@Vulners.Metrics.HasPatch as P, Host.@Vulners.Status as St) | filter(St in ${OPEN}) | group(T, E, D, P, COUNT(*) as N)`,
+      // На большой базе 28.1 запрос без избыточного фильтра до select выполняется существенно быстрее.
+      // Условие статуса сохраняем на развернутых строках.
+      signals: `select(Host.@Vulners.IsTrend as T, Host.@Vulners.Metrics.Exploitable as E, Host.@Vulners.IsDanger as D, Host.@Vulners.Metrics.HasPatch as P, Host.@Vulners.Status as St) | filter(St in ${OPEN}) | group(T, E, D, P, COUNT(*) as N)`,
       assets: 'select(@Host, Host.@Importance as Imp, Host.@ScanningInfo.Status as Scan, Host.@AuditTime as Audit) | calc(if Audit > now()-30d then "fresh" else if Audit > now()-90d then "30-90" else "stale" as Fresh) | group(Imp, Scan, Fresh, COUNT(*) as N)',
       topHosts: 'select(@Host, Host.@Id as HostId, Host.@Importance as Imp, Host.@CumulativeVulnerability as CV, Host.OsName as OS) | sort(CV desc) | limit(10)',
       trendTop: `filter(Host.@Vulners and ${open} and Host.@Vulners.IsTrend = true) | select(Host.@Vulners.CVEs.Item as CVE, Host.@Vulners.Score as Score, @Host, Host.@Vulners.Status as St, Host.@Vulners.IsTrend as T) | filter(St in ${OPEN} and T = true) | group(CVE, MAX(Score) as Score, COUNTUNIQUE(@Host) as Hosts, COUNT(*) as N)`,
@@ -539,6 +542,8 @@
     const [statuses, slaRows, signals, assets, topHosts, trendRaw] = await Promise.all([run('statuses'), run('sla', 500), run('signals'), run('assets', 500), run('topHosts', 10), run('trendTop', 500)]);
     if (!Array.isArray(statuses)) throw new Error(statuses?.error || 'Не удалось получить статусы уязвимостей');
     if (!Array.isArray(slaRows)) throw new Error(slaRows?.error || 'Не удалось получить данные по срокам');
+    if (!Array.isArray(signals)) throw new Error(signals?.error || 'Не удалось получить сигналы уязвимостей');
+    if (!Array.isArray(assets)) throw new Error(assets?.error || 'Не удалось получить сведения об активах');
     let trendTop = trendRaw;
     if (Array.isArray(trendRaw)) {
       const byKey = {};

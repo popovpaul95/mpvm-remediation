@@ -92,3 +92,18 @@ test('корзины возраста в обзоре и в выборке по 
   for (const [k, cond] of Object.entries(expect)) assert.ok(VR.drillPdql('age', k).includes(`and ${cond})`), k);
   deq(VR.ageBuckets(), Object.keys(expect));
 });
+
+test('тяжелые сводки 28.1: статус фильтруется после select, узлы очереди считаются по ID', async () => {
+  const { named } = await collect();
+  const q = named['queue:softs'];
+  assert.match(q, /^select\(/);
+  assert.match(q, /Host\.@Id as HostId/);
+  assert.match(q, /COUNTUNIQUE\(HostId\) as Hosts/);
+  assert.match(q, /filter\(St in \[[^\]]+\] and Score >= 7\)/);
+  const signals = Object.values(named).find(q => q.includes('group(T, E, D, P'));
+  assert.match(signals, /^select\(/);
+  assert.match(signals, /filter\(St in \[[^\]]+\]\)/);
+  const sla = Object.values(named).find(q => q.includes('group(Sev, Over, Soon, Age'));
+  assert.match(sla, /^select\(/);
+  assert.match(sla, /filter\(St in \[[^\]]+\]\)/);
+});
