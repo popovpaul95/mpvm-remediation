@@ -698,7 +698,7 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
     if (!table.__vf) table.__vf = { cols: {}, q: '', sort: null };
     return table.__vf;
   }
-  function applyTable(table) {
+  function applyTable(table, sortChanged = false) {
     const st = tableState(table); const rows = [...table.querySelectorAll('tr')].filter(tr => tr.querySelector('td'));
     let shown = 0;
     rows.forEach(tr => {
@@ -707,10 +707,13 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
       if (ok && st.q && !tr.textContent.toLowerCase().includes(st.q)) ok = false;
       tr.classList.toggle('hide', !ok); if (ok) shown++;
     });
-    if (st.sort) {
+    if (st.sort && sortChanged) {
       const { col, dir } = st.sort; const tbody = rows[0]?.parentElement; if (tbody) {
-        const sorted = rows.slice().sort((a, b) => { const x = cellText(a.children[col] || a), y = cellText(b.children[col] || b); const dx = dateKey(x), dy = dateKey(y); const nx = numOf(x), ny = numOf(y); const r = dx && dy ? dx.localeCompare(dy) : nx != null && ny != null ? nx - ny : x.localeCompare(y, 'ru'); return dir === 'asc' ? r : -r; });
-        sorted.forEach(tr => tbody.appendChild(tr));
+        // Значения читаем один раз на строку, а не при каждом сравнении сортировки.
+        const sorted = rows.map(tr => { const text = cellText(tr.children[col] || tr); return { tr, text, date: dateKey(text), num: numOf(text) }; })
+          .sort((a, b) => { const r = a.date && b.date ? a.date.localeCompare(b.date) : a.num != null && b.num != null ? a.num - b.num : a.text.localeCompare(b.text, 'ru'); return dir === 'asc' ? r : -r; });
+        const fragment = document.createDocumentFragment();
+        sorted.forEach(({ tr }) => fragment.appendChild(tr)); tbody.appendChild(fragment);
       }
     }
     table.querySelectorAll('th').forEach((th, i) => { th.setAttribute('aria-sort', st.sort?.col === i ? (st.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'); const s = th.querySelector('.sort'); if (s) s.textContent = st.sort && st.sort.col === i ? (st.sort.dir === 'asc' ? '▲' : '▼') : ''; const v = th.querySelector('.vf'); if (v) v.classList.toggle('on', st.cols[i] instanceof Set); });
@@ -763,7 +766,7 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
       const tn = [...th.childNodes].find(n => n.nodeType === 3 && n.textContent.trim()); if (tn) tn.textContent = tn.textContent.replace(/^(\s*)(\S)/, (m, a, b) => a + b.toUpperCase());
       th.classList.add('sortable'); th.tabIndex = 0; th.setAttribute('scope', 'col'); th.setAttribute('aria-sort', 'none');
       th.insertAdjacentHTML('beforeend', `<span class="sort"></span><button type="button" class="vf" aria-label="Фильтр: ${esc(th.textContent.trim())}" title="Фильтр по значениям">${FILTER_ICON}</button>`);
-      th.addEventListener('click', e => { if (e.target.closest('.vf')) return; const st = tableState(table); st.sort = st.sort && st.sort.col === i && st.sort.dir === 'asc' ? { col: i, dir: 'desc' } : { col: i, dir: 'asc' }; applyTable(table); });
+      th.addEventListener('click', e => { if (e.target.closest('.vf')) return; const st = tableState(table); st.sort = st.sort && st.sort.col === i && st.sort.dir === 'asc' ? { col: i, dir: 'desc' } : { col: i, dir: 'asc' }; applyTable(table, true); });
       th.addEventListener('keydown', e => { if (e.target === th && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); th.click(); } });
       th.querySelector('.vf').addEventListener('click', e => { e.stopPropagation(); openValuePop(table, i, th.querySelector('.vf')); });
     });
@@ -809,20 +812,22 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
     const selection = { element: container, tab: container.closest('.pane')?.dataset.t, title, data: { loading: true, pdql } };
     state.drills[container.id] = selection;
     const clear = () => { if (state.drills[container.id] === selection) delete state.drills[container.id]; container.innerHTML = ''; };
-    container.innerHTML = `<div class="box drill"><h3>${esc(title)}<button aria-label="Закрыть выборку" class="x" title="Закрыть">×</button></h3><div class="muted"><span class="spin"></span>выборка, до 30 секунд</div></div>`;
+    container.innerHTML = `<div class="box drill"><h3>${esc(title)}<button aria-label="Закрыть выборку" class="x" title="Закрыть">×</button></h3><div class="muted"><span class="spin"></span>Получаем выборку. На большой базе запрос может занять до 5 минут.</div></div>`;
     container.querySelector('.x').addEventListener('click', clear);
     try {
-      const d = await VR.drill({ pdql, limit: opts.limit || 500 });
+      const d = await VR.drill({ pdql, limit: opts.limit || 500, fresh: !!opts.fresh });
       if (state.drills[container.id] !== selection || !container.isConnected) return;
       selection.data = d;
       const items = d.items;
       const hasHost = items.some(i => i.host);
       const rows = items.map(i => `<tr><td>${plink(i.vulnId, i.CVE || i.Name || '')}</td><td class="ell" title="${esc(i.Name || '')}">${esc(i.Name || '')}</td>${hasHost ? `<td class="ell">${alink(i.hostId, i.host)}</td>` : ''}<td class="n">${esc(i.Score ?? '')}</td><td>${esc(SEV_RU[String(i.Sev || '').toLowerCase()] || i.Sev || '')}</td><td>${esc(ST_RU[i.St] || i.St || '')}</td><td class="n">${esc(VR.fmtDate(i.Found))}</td><td>${VR.bool(i.T) ? '<span class="badge tag kev sm">Трендовая</span>' : ''}${VR.bool(i.E) ? '<span class="ttag">Есть эксплойт</span>' : ''}</td></tr>`).join('');
       container.innerHTML = `<div class="box drill"><h3>${esc(title)}<button aria-label="Закрыть выборку" class="x" title="Закрыть">×</button></h3>
-        <div class="muted">${fmt(items.length)} экземпляров${d.truncated ? ' (показаны первые ' + fmt(opts.limit || 500) + ', полный список в MaxPatrol по кнопке)' : ''}.</div>
+        <div class="muted">${fmt(items.length)} экземпляров${d.truncated ? ' (показаны первые ' + fmt(opts.limit || 500) + ', полный список в MaxPatrol по кнопке)' : ''}.${d.cached ? ' Сохранённая выборка, получена менее минуты назад.' : ''}</div>
+        <button class="btn" data-a="refresh">Обновить выборку</button>
         <div class="row"><a class="btn" href="${esc(mpListUrl(pdql))}" style="text-decoration:none">Открыть в MaxPatrol</a><button class="btn" data-a="csv">CSV</button><button class="btn" data-a="pdql">Скопировать PDQL</button><button class="btn" data-a="proj">В проект (метка proj:)</button><span class="muted" role="status" data-role="st"></span></div>
         ${tfilter('фильтр: CVE, узел, статус, уровень')}<div class="scroll" style="max-height:480px"><table><tr><th>CVE</th><th>уязвимость</th>${hasHost ? '<th>узел</th>' : ''}<th>CVSS</th><th>уровень</th><th>статус</th><th>обнаружена</th><th>сигналы</th></tr>${rows || '<tr><td colspan=8 class="muted">пусто</td></tr>'}</table></div></div>`;
       container.querySelector('.x').addEventListener('click', clear);
+      container.querySelector('[data-a=refresh]').addEventListener('click', () => showDrill(container, title, pdql, { ...opts, fresh: true }));
       bindFilters(container);
       container.querySelector('[data-a=csv]').addEventListener('click', () => download(`selection_${today()}.csv`, csv(items, [['CVE', 'CVE'], ['Уязвимость', 'Name'], ['Узел', 'host'], ['ID узла', 'hostId'], ['CVSS', 'Score'], ['Уровень', 'Sev'], ['Статус', 'St'], ['Обнаружена', 'Found'], ['Трендовая', i => VR.bool(i.T) ? 'да' : ''], ['Эксплойт', i => VR.bool(i.E) ? 'да' : ''], ['ID экземпляра', 'Id']]), 'text/csv;charset=utf-8'));
       container.querySelector('[data-a=pdql]').addEventListener('click', () => { navigator.clipboard.writeText(pdql).catch(() => {}); container.querySelector('[data-role=st]').textContent = 'PDQL скопирован'; });
@@ -1153,10 +1158,12 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
   }
 
   async function runMetrics() {
+    VR.clearDrillCache();
     $('m-err').textContent = ''; $('m-run').disabled = true;
     $('m-info').innerHTML = `<span class="spin"></span>${$('m-deep').checked ? 'сбор с историей: до 10 минут' : 'сбор показателей: до 5 минут; внешние источники могут занять дополнительное время'}`;
     try {
       state.metrics = await VR.metrics({ deep: $('m-deep').checked });
+      VR.clearDrillCache();
       snapSave('metrics', state.metrics);
       $('m-out').innerHTML = renderMetrics(state.metrics); bindFilters($('m-out'));
       $('m-info').textContent = 'готово'; ['m-report', 'm-dl', 'm-print', 'm-json'].forEach(id => { $(id).disabled = false; }); updateReportButtons();
@@ -1200,24 +1207,21 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
     box.innerHTML = `<div class="muted"><span class="spin"></span>Детали: ${esc(soft)} ${esc(ver)}</div>`;
     try {
       const g0 = state.queue.groups.find(g => g.soft === soft && g.ver === ver);
-      const d = await VR.queueDetail({ scope: state.queue.scope, soft, ver, pkg: g0?.pkg });
+      const d = { ...await VR.queueDetail({ scope: state.queue.scope, soft, ver, pkg: g0?.pkg }) };
       if (state.detail !== pending || state.queue !== queue) return;
       state.detail = d; current = d; d.enrichmentLoading = true; delete d.enrichmentError;
       sh.querySelectorAll('#q-out tr.click').forEach(tr => tr.classList.toggle('sel', tr.dataset.soft === soft && tr.dataset.ver === ver));
       let enr = null;
-      try { enr = await VR.ext('enrich', { cves: d.cves.map(c => c.cve), skipNvd: true, mp: Object.fromEntries(d.cves.map(c => [c.cve, { score: c.score, trend: c.trend, exploit: c.exploit }])) }); } catch (e) { d.enrichmentError = e.message; }
-      if (state.detail !== d || state.queue !== queue) return;
-      d.enrichment = enr; d.enrichmentLoading = false;
-      const kevN = enr ? d.cves.filter(c => enr.results[c.cve]?.kev).length : 0;
-      const cveRows = d.cves.slice(0, 80).map(c => { const r = enr?.results[c.cve]; return `<tr><td>${plink(c.vulnId, c.cve)}</td><td class="n">${c.score}</td><td class="n">${fmt(c.n)}</td><td>${r?.kev ? kevBadge(c.cve) : ''}${c.trend ? '<span class="badge tag trend">trend</span>' : ''}${c.exploit ? '<span class="badge tag hot">expl</span>' : ''}${r?.epss?.epss != null ? '<span class="muted">EPSS ' + (r.epss.epss * 100).toFixed(0) + '%</span>' : ''}</td></tr>`; }).join('');
+      const cveSignal = c => { const r = enr?.results[c.cve]; return `${r?.kev ? kevBadge(c.cve) : ''}${c.trend ? '<span class="badge tag trend">trend</span>' : ''}${c.exploit ? '<span class="badge tag hot">expl</span>' : ''}${r?.epss?.epss != null ? '<span class="muted">EPSS ' + (r.epss.epss * 100).toFixed(0) + '%</span>' : ''}`; };
+      const cveRows = d.cves.slice(0, 80).map(c => `<tr><td>${plink(c.vulnId, c.cve)}</td><td class="n">${c.score}</td><td class="n">${fmt(c.n)}</td><td data-cve-signal="${esc(c.cve)}">${cveSignal(c)}</td></tr>`).join('');
       const hostRows = d.hosts.slice(0, 80).map(h => `<tr><td class="ell" title="${esc(h.host)}">${alink(h.id, h.host)}</td><td class="n">${fmt(h.n)}</td><td class="n">${h.maxScore}</td></tr>`).join('');
       box.innerHTML = `<h3>${esc(soft)} ${esc(ver)}</h3>
-        <div class="muted">${fmt(d.rows)} экземпляров${d.truncated ? ' (выборка усечена до 20000)' : ''}, ${fmt(d.cves.length)} CVE, ${fmt(d.hosts.length)} узлов${kevN ? `, <b style="color:var(--vr-error)">${kevN} CVE в CISA KEV</b>` : ''}.</div>
+        <div class="muted">${fmt(d.rows)} экземпляров${d.truncated ? ' (выборка усечена до 20000)' : ''}, ${fmt(d.cves.length)} CVE, ${fmt(d.hosts.length)} узлов<span id="d-kev"></span>.</div>
         <div class="row"><button class="btn" id="d-csv">CSV узлов</button><button class="btn" id="d-copy">Скопировать список узлов</button><button class="btn" id="d-pdql">Скопировать PDQL</button><button class="btn" id="d-proj" title="Поставить метку proj:название на все экземпляры группы">В проект</button><span class="muted" id="d-proj-st"></span></div>
         <div class="box"><h3>Задача в Jira</h3>
           <div class="muted">Одна задача на решение: обновить ${esc(soft)} ${esc(ver)}. В описании таблица CVE с EPSS и KEV, список узлов, срок по приоритету.</div>
-          <div class="row"><button class="btn acc" id="d-jira">Создать задачу в Jira</button><button class="btn" id="d-jira-find">Найти существующие</button><span class="muted" id="d-jira-st"></span></div>
-          <div id="d-jira-out"></div>
+          <div class="row"><button class="btn acc" id="d-jira" disabled>Создать задачу в Jira</button><button class="btn" id="d-jira-find">Найти существующие</button><span class="muted" id="d-jira-st"></span></div>
+          <div class="muted" id="d-enrich-st" role="status">Загружаем EPSS и KEV…</div><div id="d-jira-out"></div>
         </div>
         <div class="box"><h3>Смена статуса экземпляров (${fmt(d.ids.length)})</h3>
           <div class="row">
@@ -1280,6 +1284,19 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
         } catch (e) { $('d-st').textContent = 'ошибка: ' + e.message; }
         $('d-apply').disabled = false;
       });
+      // Данные стенда уже доступны. Внешние источники дополняют только сигналы,
+      // не пересоздавая форму: введённый комментарий, дата и поиск сохраняются.
+      try { enr = await VR.ext('enrich', { cves: d.cves.map(c => c.cve), skipNvd: true, mp: Object.fromEntries(d.cves.map(c => [c.cve, { score: c.score, trend: c.trend, exploit: c.exploit }])) }); }
+      catch (e) { d.enrichmentError = e.message; }
+      if (state.detail !== d || state.queue !== queue) return;
+      d.enrichment = enr; d.enrichmentLoading = false;
+      const byCve = new Map(d.cves.map(c => [c.cve, c]));
+      box.querySelectorAll('[data-cve-signal]').forEach(cell => { cell.innerHTML = cveSignal(byCve.get(cell.dataset.cveSignal)); });
+      const kevN = enr ? d.cves.filter(c => enr.results[c.cve]?.kev).length : 0;
+      $('d-kev').textContent = kevN ? `, ${kevN} CVE в CISA KEV` : '';
+      $('d-enrich-st').textContent = d.enrichmentError ? `Внешние сигналы недоступны: ${d.enrichmentError}` : 'Внешние сигналы загружены';
+      $('d-jira').disabled = false;
+      box.querySelectorAll('table').forEach(table => applyTable(table, !!tableState(table).sort));
     } catch (e) { if (state.detail !== current || state.queue !== queue) return; state.detail = { soft, ver, error: e.message }; box.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
   }
 

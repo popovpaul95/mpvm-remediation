@@ -95,15 +95,29 @@ test('корзины возраста в обзоре и в выборке по 
 
 test('тяжелые сводки 28.1: статус фильтруется после select, узлы очереди считаются по ID', async () => {
   const { named } = await collect();
-  const q = named['queue:softs'];
-  assert.match(q, /^select\(/);
-  assert.match(q, /Host\.@Id as HostId/);
-  assert.match(q, /COUNTUNIQUE\(HostId\) as Hosts/);
-  assert.match(q, /filter\(St in \[[^\]]+\] and Score >= 7\)/);
+  for (const scope of ['softs', 'os']) {
+    const q = named['queue:' + scope];
+    assert.match(q, /^select\(/);
+    assert.match(q, /Host\.@Id as HostId/);
+    assert.match(q, /COUNTUNIQUE\(HostId\) as Hosts/);
+    assert.match(q, /filter\(St in \[[^\]]+\] and Score >= 7\)/);
+  }
   const signals = Object.values(named).find(q => q.includes('group(T, E, D, P'));
   assert.match(signals, /^select\(/);
   assert.match(signals, /filter\(St in \[[^\]]+\]\)/);
   const sla = Object.values(named).find(q => q.includes('group(Sev, Over, Soon, Age'));
   assert.match(sla, /^select\(/);
   assert.match(sla, /filter\(St in \[[^\]]+\]\)/);
+});
+
+test('SLA: ранний отбор узлов и точный отбор строк используют одинаковые условия', () => {
+  const { VR } = loadVR();
+  for (const [kind, arg] of [['overdue', { slaCritDays: 2, slaHighDays: 9, slaMedDays: 40, slaLowDays: 100 }], ['soon'], ['sevOverdue', { sev: 'high', days: 9 }]]) {
+    const q = VR.drillPdql(kind, arg);
+    const primary = q.slice('filter(Host.@Vulners['.length, q.indexOf(']) | select'));
+    const secondary = q.slice(q.indexOf(' | filter(') + 10, q.lastIndexOf(') | sort'));
+    assert.match(q, /^filter\(Host\.@Vulners\[/);
+    assert.equal(primary.replace(/\b(Status|SeverityRating|DiscoveryTime)\b/g, k => ({ Status: 'St', SeverityRating: 'Sev', DiscoveryTime: 'Found' })[k]), secondary);
+    assert.match(secondary, /St in \[/);
+  }
 });

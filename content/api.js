@@ -52,9 +52,16 @@ window.VR = window.VR || {};
     return ct.includes('json') && text ? JSON.parse(text) : text;
   }
   VR.get = (path, params) => req('GET', path + (params ? '?' + new URLSearchParams(params).toString() : ''));
-  VR.post = (path, body) => req('POST', path, body);
-  VR.put = (path, body) => req('PUT', path, body);
-  VR.del = path => req('DELETE', path);
+  async function write(method, path, body) {
+    // assets_grid — читающий POST. После остальных операций старые выборки не переиспользуем,
+    // в том числе при таймауте, когда результат записи неизвестен.
+    const invalidate = () => { if (path !== '/api/assets_temporal_readmodel/v1/assets_grid') VR.clearDrillCache?.(); };
+    invalidate();
+    try { return await req(method, path, body); } finally { invalidate(); }
+  }
+  VR.post = (path, body) => write('POST', path, body);
+  VR.put = (path, body) => write('PUT', path, body);
+  VR.del = path => write('DELETE', path);
 
   function utcOffset() {
     const off = -new Date().getTimezoneOffset(), s = off >= 0 ? '+' : '-';

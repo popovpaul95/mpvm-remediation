@@ -9,11 +9,10 @@
   function queuePdql(scope, minScore) {
     if (scope === 'os') {
       // Уязвимости ОС: Host.@NodeVulners (объект уязвимости = сам узел); ПО живет в Host.Softs.@NodeVulners
-      return `filter(Host.@NodeVulners and Host.@NodeVulners.Status in ${OPEN})`
-        + ' | select(Host.OsName as Soft, Host.OsVersion as Ver, @Host, Host.@NodeVulners.Score as Score, Host.@NodeVulners.IsTrend as T, Host.@NodeVulners.Metrics.Exploitable as E, Host.@NodeVulners.Metrics.HasPatch as P, Host.@NodeVulners.Status as St)'
+      return 'select(Host.OsName as Soft, Host.OsVersion as Ver, Host.@Id as HostId, Host.@NodeVulners.Score as Score, Host.@NodeVulners.IsTrend as T, Host.@NodeVulners.Metrics.Exploitable as E, Host.@NodeVulners.Metrics.HasPatch as P, Host.@NodeVulners.Status as St)'
         + ` | filter(St in ${OPEN}${minScore > 0 ? ' and Score >= ' + minScore : ''})`
         + ' | calc(if T = true then 1 else 0 as fT) | calc(if E = true then 1 else 0 as fE) | calc(if P = true then 1 else 0 as fP) | calc(if Score >= 9 then 1 else 0 as fC) | calc(if Score >= 7 then 1 else 0 as fH)'
-        + ' | group(Soft, Ver, COUNT(*) as N, COUNTUNIQUE(@Host) as Hosts, MAX(Score) as MaxScore, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fP) as Patch, SUM(fC) as Crit, SUM(fH) as High) | sort(N desc)';
+        + ' | group(Soft, Ver, COUNT(*) as N, COUNTUNIQUE(HostId) as Hosts, MAX(Score) as MaxScore, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fP) as Patch, SUM(fC) as Crit, SUM(fH) as High) | sort(N desc)';
     }
     if (scope === 'images') {
       return `filter(ImageSet.Images.Packages.@Vulners and ImageSet.Images.Packages.@Vulners.Status in ${OPEN})`
@@ -450,10 +449,30 @@
   };
 
   // ── Универсальная выборка (drill-down) по PDQL: уязвимости с узлами ─────────
-  VR.drill = async ({ pdql, limit = 500 }) => {
-    const rows = VR.rows(await VR.pdql(pdql, limit, 0));
-    const items = rows.map(r => { const h = VR.getVal(r, '@Host'); const o = {}; Object.keys(r).forEach(k => { if (!k.startsWith('$')) o[k] = VR.rowVal(r, k); }); o.hostId = h?.id || ''; o.host = h?.name || o['@Host'] || ''; if (o.Id) o.vulnId = VR.vulnGuid(o.Id); return o; });
-    return { items, truncated: rows.length >= limit, pdql };
+  // Только в памяти вкладки: короткий снимок выборки и объединение одновременных кликов.
+  // Не кэшируем ошибки. Обновление показателей и записи в API сбрасывают снимки.
+  const drillCache = new Map(), DRILL_TTL = 60000, DRILL_CACHE_SIZE = 16;
+  VR.clearDrillCache = () => drillCache.clear();
+  VR.drill = async ({ pdql, limit = 500, fresh = false }) => {
+    const cfg = VR.config();
+    const key = JSON.stringify([cfg.host, cfg.port, cfg.token, pdql, limit]);
+    const previous = drillCache.get(key);
+    if (!fresh && previous && (!previous.data || Date.now() - previous.data.fetchedAt < DRILL_TTL)) {
+      drillCache.delete(key); drillCache.set(key, previous);
+      return previous.data ? { ...previous.data, cached: true } : previous.promise;
+    }
+    const entry = {};
+    drillCache.delete(key); drillCache.set(key, entry);
+    while (drillCache.size > DRILL_CACHE_SIZE) drillCache.delete(drillCache.keys().next().value);
+    entry.promise = (async () => {
+      try {
+        const rows = VR.rows(await VR.pdql(pdql, limit, 0));
+        const items = rows.map(r => { const h = VR.getVal(r, '@Host'); const o = {}; Object.keys(r).forEach(k => { if (!k.startsWith('$')) o[k] = VR.rowVal(r, k); }); o.hostId = h?.id || ''; o.host = h?.name || o['@Host'] || ''; if (o.Id) o.vulnId = VR.vulnGuid(o.Id); return o; });
+        entry.data = { items, truncated: rows.length >= limit, pdql, fetchedAt: Date.now(), cached: false };
+        return entry.data;
+      } catch (e) { if (drillCache.get(key) === entry) drillCache.delete(key); throw e; }
+    })();
+    return entry.promise;
   };
   // Готовые PDQL для показателей обзора и проектов
   const AGE_COND = { '0-7': 'Found > now()-7d', '8-30': 'Found <= now()-7d and Found > now()-30d', '31-90': 'Found <= now()-30d and Found > now()-90d', '90+': 'Found <= now()-90d' };
@@ -467,10 +486,19 @@
     const openF = `St in ${OPEN}`;
     switch (kind) {
       case 'open': return `filter(Host.@Vulners) | ${base} | filter(${openF}) | sort(Score desc)`;
-      case 'overdue': return `filter(Host.@Vulners) | ${base} | filter(${openF} and ((Sev = "critical" and Found < now()-${arg.slaCritDays}d) or (Sev = "high" and Found < now()-${arg.slaHighDays}d) or (Sev = "medium" and Found < now()-${arg.slaMedDays}d) or (Sev = "low" and Found < now()-${arg.slaLowDays}d))) | sort(Score desc)`;
-      case 'soon': return `filter(Host.@Vulners) | ${base} | filter(${openF} and ((Sev = "high" and Found < now()-${arg.h}d and Found >= now()-${arg.slaHighDays}d) or (Sev = "medium" and Found < now()-${arg.m}d and Found >= now()-${arg.slaMedDays}d) or (Sev = "low" and Found < now()-${arg.l}d and Found >= now()-${arg.slaLowDays}d))) | sort(Score desc)`;
+      case 'overdue': case 'soon': case 'sevOverdue': {
+        // Узлы отбираем по одному экземпляру уязвимости ДО разворачивания CVE и названий.
+        // Фильтр строк после select обязателен: у выбранного узла есть и другие уязвимости.
+        const condition = (st, sev, found) => {
+          if (kind === 'sevOverdue') return `${st} in ${OPEN} and ${sev} = "${esc(arg.sev)}" and ${found} < now()-${arg.days}d`;
+          const deadline = kind === 'overdue'
+            ? `(${sev} = "critical" and ${found} < now()-${arg.slaCritDays}d) or (${sev} = "high" and ${found} < now()-${arg.slaHighDays}d) or (${sev} = "medium" and ${found} < now()-${arg.slaMedDays}d) or (${sev} = "low" and ${found} < now()-${arg.slaLowDays}d)`
+            : `(${sev} = "high" and ${found} < now()-${arg.h}d and ${found} >= now()-${arg.slaHighDays}d) or (${sev} = "medium" and ${found} < now()-${arg.m}d and ${found} >= now()-${arg.slaMedDays}d) or (${sev} = "low" and ${found} < now()-${arg.l}d and ${found} >= now()-${arg.slaLowDays}d)`;
+          return `${st} in ${OPEN} and (${deadline})`;
+        };
+        return `filter(Host.@Vulners[${condition('Status', 'SeverityRating', 'DiscoveryTime')}]) | ${base} | filter(${condition('St', 'Sev', 'Found')}) | sort(Score desc)`;
+      }
       case 'sev': return `filter(Host.@Vulners) | ${base} | filter(${openF} and Sev = "${esc(arg)}") | sort(Score desc)`;
-      case 'sevOverdue': return `filter(Host.@Vulners) | ${base} | filter(${openF} and Sev = "${esc(arg.sev)}" and Found < now()-${arg.days}d) | sort(Score desc)`;
       case 'trend': return `filter(Host.@Vulners and Host.@Vulners.IsTrend = true) | ${base} | filter(${openF} and T = true) | sort(Score desc)`;
       case 'exploit': return `filter(Host.@Vulners and Host.@Vulners.Metrics.Exploitable = true) | ${base} | filter(${openF} and E = true) | sort(Score desc)`;
       case 'new30': return `filter(Host.@Vulners) | ${base} | filter(${openF} and Found > now()-30d) | sort(Found desc)`;
@@ -491,27 +519,29 @@
   const OPS_BASE = '/api/vulnerabilities_processing/v1/assets_vulnerabilities/operations';
   VR.commands = statuses => VR.get(OPS_BASE + '/commands', statuses ? { statuses } : undefined);
   VR.changeStatus = async ({ ids, command, tillDate, reason, note }) => {
-    ids = (ids || []).filter(Boolean);
-    if (!ids.length) throw new Error('Нет идентификаторов экземпляров');
-    const body = { type: command, vulnerabilitiesInstancesIds: ids };
-    if (command === 'SwitchToAwaitingFixStateCommand') { if (tillDate) body.tillDate = tillDate; if (note) body.statusNote = note; }
-    if (command === 'SwitchToExcludeStateCommand') { body.statusReason = reason || 'acceptedAsLowRisk'; if (tillDate) body.tillDate = tillDate; if (note) body.statusNote = note; }
-    const started = await VR.post(OPS_BASE, body);
-    const opId = started?.operationId || started?.id || (typeof started === 'string' ? started.replace(/"/g, '') : null);
-    let state = started, done = null;
-    if (opId) {
-      done = false;
-      for (let i = 0; i < 40; i++) {
-        await new Promise(r => setTimeout(r, 800));
-        try { state = await VR.get(`${OPS_BASE}/${opId}`); }
-        catch (e) { throw new Error(`Операция ${opId} отправлена, но проверить ее состояние не удалось: ${e.message}`); }
-        const total = VR.num(state?.totalCount), processed = (VR.num(state?.succeedCount) || 0) + (VR.num(state?.failedCount) || 0);
-        if (total != null && processed >= total) { done = true; break; }
+    try {
+      ids = (ids || []).filter(Boolean);
+      if (!ids.length) throw new Error('Нет идентификаторов экземпляров');
+      const body = { type: command, vulnerabilitiesInstancesIds: ids };
+      if (command === 'SwitchToAwaitingFixStateCommand') { if (tillDate) body.tillDate = tillDate; if (note) body.statusNote = note; }
+      if (command === 'SwitchToExcludeStateCommand') { body.statusReason = reason || 'acceptedAsLowRisk'; if (tillDate) body.tillDate = tillDate; if (note) body.statusNote = note; }
+      const started = await VR.post(OPS_BASE, body);
+      const opId = started?.operationId || started?.id || (typeof started === 'string' ? started.replace(/"/g, '') : null);
+      let state = started, done = null;
+      if (opId) {
+        done = false;
+        for (let i = 0; i < 40; i++) {
+          await new Promise(r => setTimeout(r, 800));
+          try { state = await VR.get(`${OPS_BASE}/${opId}`); }
+          catch (e) { throw new Error(`Операция ${opId} отправлена, но проверить ее состояние не удалось: ${e.message}`); }
+          const total = VR.num(state?.totalCount), processed = (VR.num(state?.succeedCount) || 0) + (VR.num(state?.failedCount) || 0);
+          if (total != null && processed >= total) { done = true; break; }
+        }
       }
-    }
-    const total = VR.num(state?.totalCount), succeed = VR.num(state?.succeedCount), failed = VR.num(state?.failedCount);
-    // done: true завершена; false таймаут опроса (операция продолжается на сервере); null сервер не вернул идентификатор
-    return { count: ids.length, command, operationId: opId, succeed, failed, total, done, pending: done === false && total != null ? Math.max(0, total - (succeed || 0) - (failed || 0)) : null };
+      const total = VR.num(state?.totalCount), succeed = VR.num(state?.succeedCount), failed = VR.num(state?.failedCount);
+      // done: true завершена; false таймаут опроса (операция продолжается на сервере); null сервер не вернул идентификатор
+      return { count: ids.length, command, operationId: opId, succeed, failed, total, done, pending: done === false && total != null ? Math.max(0, total - (succeed || 0) - (failed || 0)) : null };
+    } finally { VR.clearDrillCache(); }
   };
 
   // ── Метрики процесса ──────────────────────────────────────────────────────

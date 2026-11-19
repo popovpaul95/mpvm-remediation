@@ -147,6 +147,7 @@ test('Выбранные группы, патчи и открытые выбор
   await run(page, 'q-run');
   await page.locator('#q-out .row-action').first().click();
   await expect(page.locator('#d-csv')).toBeVisible();
+  await expect(page.locator('#d-enrich-st')).toHaveText('Внешние сигналы загружены');
   for (const output of [await download(page), await download(page, 'r-csv')]) {
     expect(output).toContain('Выбранная группа');
     expect(output).toContain('EPSS');
