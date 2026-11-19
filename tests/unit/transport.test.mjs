@@ -75,3 +75,18 @@ test('Jira: после таймаута создания запрос не по�
   const result = run('jira-create', { summary: 'test', project: 'TEST' }); await tick(); timers[0].controller.abort();
   const r = await result; assert.equal(r.ok, false); assert.match(r.error, /Результат операции неизвестен/); assert.equal(requests, 1);
 });
+
+test('PDQL: готовый результат читается сразу, повторные чтения после 404 выдерживают паузу', async () => {
+  const { VR, ctx } = loadVR(); await VR.loadConfig();
+  VR.post = async () => ({ token: 'token' });
+  const events = [];
+  ctx.setTimeout = (resolve, ms) => { events.push(ms); resolve(); };
+  let tries = 0;
+  ctx.fetch = async () => {
+    events.push('GET');
+    if (++tries < 3) return { ok: false, status: 404 };
+    return { ok: true, json: async () => ({ records: [] }) };
+  };
+  await VR.raw.pdql('select(@Host)');
+  assert.deepEqual(events, ['GET', 300, 'GET', 2000, 'GET']);
+});

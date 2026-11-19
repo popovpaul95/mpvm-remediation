@@ -77,7 +77,6 @@ window.VR = window.VR || {};
     const token = r1?.token;
     if (!token) throw new Error('PDQL: сервер не вернул токен запроса');
     for (let i = 0; Date.now() < deadline; i++) {
-      await new Promise(r => setTimeout(r, i ? 2000 : 300));
       const remaining = deadline - Date.now();
       if (remaining <= 0) break;
       const signal = AbortSignal.timeout(remaining);
@@ -90,6 +89,8 @@ window.VR = window.VR || {};
         throw new Error(`PDQL: не удалось получить результат (${e.message})`);
       }
       if (r.status !== 404) throw new Error(`PDQL: HTTP ${r.status}`);
+      const delay = Math.min(i ? 2000 : 300, deadline - Date.now());
+      if (delay > 0) await new Promise(r => setTimeout(r, delay));
     }
     throw new Error('PDQL: сервер не вернул результат за 5 минут. Уменьшите выборку или повторите запрос позже');
   };

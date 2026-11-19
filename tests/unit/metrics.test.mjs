@@ -37,7 +37,44 @@ test('булевы сигналы в любом формате (D12), пусты
 test('сбой сигналов или сведений об активах не превращается в нулевые показатели', async () => {
   for (const field of ['signals', 'assets']) {
     const { VR } = loadVR({ ext: () => ({ slaCritDays: 1, slaHighDays: 7, slaMedDays: 30, slaLowDays: 90 }) });
-    VR.pdql = async q => { if (field === 'signals' ? q.includes('group(T, E, D, P') : q.includes('group(Imp, Scan, Fresh')) throw new Error('Источник недоступен'); return { records: [] }; };
+    VR.pdql = async q => { if (field === 'signals' ? q.includes('group(St, T, E, D, P') : q.includes('group(Imp, Scan, Fresh')) throw new Error('Источник недоступен'); return { records: [] }; };
     await assert.rejects(VR.metrics(), /Источник недоступен/);
+  }
+});
+
+test('единая сводка сохраняет закрытые и неизвестные статусы, SLA и сигналы считаются только по открытым', async () => {
+  const { VR } = loadVR({ ext: () => ({}) });
+  const row = { St: 'new', Sev: 'high', Age: '8-30', Over: '1', Soon: '1', T: 'True', E: 'False', D: 'False', P: 'True', N: '3' };
+  VR.pdql = async q => ({ records: q.includes('group(St, T, E') ? [row, { ...row, E: 'True', N: '5' }, { ...row, St: 'fixed', N: '2' }, { ...row, St: 'unknown', N: '1' }] : q.includes('as Over)') ? [{ Sev: 'high', Age: '8-30', Over: '1', Soon: '1', N: '8' }] : [] });
+  const result = await VR.metrics(), c = VR.computeMetrics(result);
+  assert.equal(c.total, 11); assert.equal(c.fixed, 2); assert.equal(c.overdue, 8);
+  assert.equal(c.trend, 8); assert.equal(c.expl, 5); assert.equal(c.new30, 8);
+  assert.equal(result.slaRows.length, 1); assert.equal(result.signals.length, 2);
+});
+
+test('пустой статус сверяется с исходным запросом, сигналы сохраняют регистр значений API', async () => {
+  const { VR } = loadVR({ ext: () => ({}) });
+  VR.pdql = async q => {
+    if (q.includes('group(St, T, E')) return { records: [{ St: '', N: '9000' }, { St: 'InProgress', N: '2', T: 'True' }] };
+    if (q.includes('group(St, COUNT')) return { records: [{ St: 'InProgress', N: '2' }] };
+    return { records: [] };
+  };
+  const c = VR.computeMetrics(await VR.metrics()); assert.equal(c.total, 2); assert.equal(c.trend, 2);
+});
+
+test('обзор откатывается к отдельным расчётам при неподдерживаемом PDQL или достижении лимита групп', async () => {
+  for (const mode of ['HTTP 400', 'limit', 'legacy']) {
+    const { VR, calls } = loadVR({ ext: () => ({}) });
+    VR.isLegacyUi = () => mode === 'legacy';
+    VR.pdql = async (q, limit) => {
+      calls.pdql.push(q);
+      if (q.includes('group(St, T, E')) {
+        if (mode === 'HTTP 400') throw new Error(mode);
+        return { records: Array(limit).fill({ St: 'new', N: 99 }) };
+      }
+      return { records: q.includes('group(St, COUNT') ? [{ St: 'fixed', N: 5 }] : [] };
+    };
+    const c = VR.computeMetrics(await VR.metrics()); assert.equal(c.total, 5); assert.equal(c.fixed, 5);
+    assert.equal(calls.pdql.some(q => q.includes('group(St, T, E')), mode !== 'legacy');
   }
 });

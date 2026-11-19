@@ -206,19 +206,31 @@ window.VR = window.VR || {};
   // Разворачиваем модель вглубь по ссылкам type до глубины depth. Возвращаем плоский список путей PDQL.
   VR.modelTree = async ({ root = 'Core.Host', depth = 2 } = {}) => {
     const cache = new Map(), out = [];
-    const load = async t => { if (cache.has(t)) return cache.get(t); let d = null; try { d = await VR.modelType(t); } catch (_) {} cache.set(t, d); return d; };
-    const prefixFor = name => name === 'Core.Host' ? 'Host' : name;
-    const walk = async (type, path, d) => {
-      const meta = await load(type); if (!meta) return;
+    const nested = p => (p.kind === 'entity' || p.kind === 'struct') && p.type;
+    let level = [root];
+    for (let remaining = Math.max(1, depth); remaining > 0 && level.length; remaining--) {
+      const next = new Set();
+      for (let i = 0; i < level.length; i += 4) {
+        await Promise.all(level.slice(i, i + 4).map(async type => {
+          let meta;
+          try { meta = await VR.modelType(type); } catch (_) {}
+          cache.set(type, meta);
+          if (remaining > 1) for (const p of meta?.properties || []) if (nested(p)) next.add(p.type);
+        }));
+      }
+      level = [...next].filter(type => !cache.has(type));
+    }
+    const walk = (type, path, d) => {
+      const meta = cache.get(type); if (!meta) return;
       for (const p of meta.properties || []) {
         const kind = p.kind, isColl = p.isCollection;
-        const pdqlPath = `${path}.${cap(p.name)}${isColl ? '' : ''}`;
+        const pdqlPath = `${path}.${cap(p.name)}`;
         out.push({ path: pdqlPath, title: p.title || p.name, kind, type: p.type, collection: !!isColl, prop: p.name });
-        if (d > 1 && (kind === 'entity' || kind === 'struct') && p.type) await walk(p.type, pdqlPath, d - 1);
+        if (d > 1 && nested(p)) walk(p.type, pdqlPath, d - 1);
       }
     };
     const cap = s => String(s || '').replace(/^(.)/, c => c.toUpperCase());
-    await walk(root, prefixFor(root), depth);
+    walk(root, root === 'Core.Host' ? 'Host' : root, depth);
     return out;
   };
   // Паспорт актива (метрики, значимость, владельцы). Не содержит сырых конфигов — для них модель + PDQL.

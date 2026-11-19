@@ -85,7 +85,7 @@ test('строки с кавычками, обратными косыми и к�
 });
 test('корзины возраста в обзоре и в выборке по клику совпадают (D7)', async () => {
   const { named, VR } = await collect();
-  const calc = named['metrics#1'] || Object.values(named).find(q => /as Age\)/.test(q));
+  const calc = Object.values(named).find(q => /as Age\)/.test(q));
   assert.ok(calc, 'запрос сроков найден');
   assert.ok(calc.includes('if Found > now()-7d then "0-7" else if Found > now()-30d then "8-30" else if Found > now()-90d then "31-90" else "90+" as Age'));
   const expect = { '0-7': 'Found > now()-7d', '8-30': 'Found <= now()-7d and Found > now()-30d', '31-90': 'Found <= now()-30d and Found > now()-90d', '90+': 'Found <= now()-90d' };
@@ -102,12 +102,12 @@ test('тяжелые сводки 28.1: статус фильтруется по
     assert.match(q, /COUNTUNIQUE\(HostId\) as Hosts/);
     assert.match(q, /filter\(St in \[[^\]]+\] and Score >= 7\)/);
   }
-  const signals = Object.values(named).find(q => q.includes('group(T, E, D, P'));
-  assert.match(signals, /^select\(/);
-  assert.match(signals, /filter\(St in \[[^\]]+\]\)/);
-  const sla = Object.values(named).find(q => q.includes('group(Sev, Over, Soon, Age'));
-  assert.match(sla, /^select\(/);
-  assert.match(sla, /filter\(St in \[[^\]]+\]\)/);
+  const distribution = Object.values(named).find(q => q.includes('group(St, T, E, D, P'));
+  assert.match(distribution, /^select\(/);
+  assert.match(distribution, /Host\.@Vulners.Status as St/);
+  const sla = Object.values(named).find(q => q.includes('group(Sev, Found, COUNT(*) as Part)'));
+  assert.match(sla, /filter\(St in \[[^\]]+\]\) \| group\(Sev, Found/);
+  assert.match(sla, /group\(Sev, Over, Soon, Age, SUM\(Part\) as N\)$/);
 });
 
 test('SLA: ранний отбор узлов и точный отбор строк используют одинаковые условия', () => {

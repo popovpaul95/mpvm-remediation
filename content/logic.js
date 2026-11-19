@@ -21,10 +21,9 @@
         + ' | calc(if Score >= 9 then 1 else 0 as fC) | calc(if Score >= 7 then 1 else 0 as fH)'
         + ' | group(@ImageSet, Pkg, Ver, COUNT(*) as N, MAX(Score) as MaxScore, SUM(fC) as Crit, SUM(fH) as High) | sort(N desc)';
     }
-    const sc = minScore > 0 ? ` and ${scope === 'packages' ? 'UnixHost.Packages.@Vulners' : 'Host.Softs.@NodeVulners'}.Score >= ${minScore}` : '';
     if (scope === 'packages') {
-      return `filter(UnixHost.Packages.@Vulners and UnixHost.Packages.@Vulners.Status in ${OPEN}${sc})`
-        + ' | select(UnixHost.Packages.Name as Soft, UnixHost.Packages.Version as Ver, UnixHost.@Id as HostId, UnixHost.Packages.@Vulners.Score as Score, UnixHost.Packages.@Vulners.IsTrend as T, UnixHost.Packages.@Vulners.Metrics.Exploitable as E, UnixHost.Packages.@Vulners.Metrics.HasPatch as P, UnixHost.Packages.@Vulners.Status as St)'
+      const prefilter = minScore > 0 ? `filter(UnixHost.Packages.@Vulners and UnixHost.Packages.@Vulners.Status in ${OPEN} and UnixHost.Packages.@Vulners.Score >= ${minScore}) | ` : '';
+      return prefilter + 'select(UnixHost.Packages.Name as Soft, UnixHost.Packages.Version as Ver, UnixHost.@Id as HostId, UnixHost.Packages.@Vulners.Score as Score, UnixHost.Packages.@Vulners.IsTrend as T, UnixHost.Packages.@Vulners.Metrics.Exploitable as E, UnixHost.Packages.@Vulners.Metrics.HasPatch as P, UnixHost.Packages.@Vulners.Status as St)'
         + ` | filter(St in ${OPEN}${minScore > 0 ? ' and Score >= ' + minScore : ''})`
         + ' | calc(if T = true then 1 else 0 as fT) | calc(if E = true then 1 else 0 as fE) | calc(if P = true then 1 else 0 as fP) | calc(if Score >= 9 then 1 else 0 as fC) | calc(if Score >= 7 then 1 else 0 as fH)'
         + ' | group(Soft, Ver, COUNT(*) as N, COUNTUNIQUE(HostId) as Hosts, MAX(Score) as MaxScore, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fP) as Patch, SUM(fC) as Crit, SUM(fH) as High) | sort(N desc)';
@@ -548,45 +547,93 @@
   const soon = soonDays;
   function metricsQueries(s) {
     const open = `Host.@Vulners.Status in ${OPEN}`;
-    return {
-      statuses: 'filter(Host.@Vulners) | select(Host.@Vulners.Status as St) | group(St, COUNT(*) as N)',
-      sla: `select(Host.@Vulners.SeverityRating as Sev, Host.@Vulners.DiscoveryTime as Found, Host.@Vulners.Status as St) | filter(St in ${OPEN})`
-        + ` | calc(if (Sev = "critical" and Found < now()-${s.slaCritDays}d) or (Sev = "high" and Found < now()-${s.slaHighDays}d) or (Sev = "medium" and Found < now()-${s.slaMedDays}d) or (Sev = "low" and Found < now()-${s.slaLowDays}d) then 1 else 0 as Over)`
+    const status = 'Host.@Vulners.Status as St';
+    const dates = 'Host.@Vulners.SeverityRating as Sev, Host.@Vulners.DiscoveryTime as Found';
+    const flags = 'Host.@Vulners.IsTrend as T, Host.@Vulners.Metrics.Exploitable as E, Host.@Vulners.IsDanger as D, Host.@Vulners.Metrics.HasPatch as P';
+    const ageAndDeadlines = ` | calc(if (Sev = "critical" and Found < now()-${s.slaCritDays}d) or (Sev = "high" and Found < now()-${s.slaHighDays}d) or (Sev = "medium" and Found < now()-${s.slaMedDays}d) or (Sev = "low" and Found < now()-${s.slaLowDays}d) then 1 else 0 as Over)`
         // «Истекает»: прошло 80% срока (у Rapid7 это grace period)
         + ` | calc(if (Sev = "high" and Found < now()-${soon(s.slaHighDays)}d) or (Sev = "medium" and Found < now()-${soon(s.slaMedDays)}d) or (Sev = "low" and Found < now()-${soon(s.slaLowDays)}d) then 1 else 0 as Soon)`
-        + ' | calc(if Found > now()-7d then "0-7" else if Found > now()-30d then "8-30" else if Found > now()-90d then "31-90" else "90+" as Age) | group(Sev, Over, Soon, Age, COUNT(*) as N)',
+        + ' | calc(if Found > now()-7d then "0-7" else if Found > now()-30d then "8-30" else if Found > now()-90d then "31-90" else "90+" as Age)';
+    return {
+      statuses: 'filter(Host.@Vulners) | select(Host.@Vulners.Status as St) | group(St, COUNT(*) as N)',
+      sla: `select(${dates}, ${status}) | filter(St in ${OPEN})` + ageAndDeadlines + ' | group(Sev, Over, Soon, Age, COUNT(*) as N)',
+      statusSignals: `select(${flags}, ${status}) | group(St, T, E, D, P, COUNT(*) as N)`,
+      slaGrouped: `select(${dates}, ${status}) | filter(St in ${OPEN}) | group(Sev, Found, COUNT(*) as Part)` + ageAndDeadlines + ' | group(Sev, Over, Soon, Age, SUM(Part) as N)',
       // На большой базе 28.1 запрос без избыточного фильтра до select выполняется существенно быстрее.
       // Условие статуса сохраняем на развернутых строках.
-      signals: `select(Host.@Vulners.IsTrend as T, Host.@Vulners.Metrics.Exploitable as E, Host.@Vulners.IsDanger as D, Host.@Vulners.Metrics.HasPatch as P, Host.@Vulners.Status as St) | filter(St in ${OPEN}) | group(T, E, D, P, COUNT(*) as N)`,
+      signals: `select(${flags}, ${status}) | filter(St in ${OPEN}) | group(T, E, D, P, COUNT(*) as N)`,
       assets: 'select(@Host, Host.@Importance as Imp, Host.@ScanningInfo.Status as Scan, Host.@AuditTime as Audit) | calc(if Audit > now()-30d then "fresh" else if Audit > now()-90d then "30-90" else "stale" as Fresh) | group(Imp, Scan, Fresh, COUNT(*) as N)',
       topHosts: 'select(@Host, Host.@Id as HostId, Host.@Importance as Imp, Host.@CumulativeVulnerability as CV, Host.OsName as OS) | sort(CV desc) | limit(10)',
+      trendById: `filter(Host.@Vulners[IsTrend = true and Status in ${OPEN}]) | select(Host.@Vulners.CVEs.Item as CVE, Host.@Vulners.Score as Score, Host.@Id as HostId, Host.@Vulners.Status as St, Host.@Vulners.IsTrend as T) | filter(St in ${OPEN} and T = true) | group(CVE, MAX(Score) as Score, COUNTUNIQUE(HostId) as Hosts, COUNT(*) as N)`,
       trendTop: `filter(Host.@Vulners and ${open} and Host.@Vulners.IsTrend = true) | select(Host.@Vulners.CVEs.Item as CVE, Host.@Vulners.Score as Score, @Host, Host.@Vulners.Status as St, Host.@Vulners.IsTrend as T) | filter(St in ${OPEN} and T = true) | group(CVE, MAX(Score) as Score, COUNTUNIQUE(@Host) as Hosts, COUNT(*) as N)`,
     };
   }
   const norm = rows => Array.isArray(rows) ? rows.map(r => { const o = {}; Object.keys(r).forEach(k => { if (!k.startsWith('$')) o[k] = VR.rowVal(r, k); }); return o; }) : rows;
 
+  // Объединяем уже посчитанные сервером группы. В браузер не передаются экземпляры.
+  function sumGroups(rows, fields) {
+    const groups = new Map();
+    for (const row of rows) {
+      const values = fields.map(field => VR.rowVal(row, field));
+      const key = JSON.stringify(values);
+      let group = groups.get(key);
+      if (!group) {
+        group = Object.fromEntries(fields.map((field, i) => [field, values[i]]));
+        group.N = 0;
+        groups.set(key, group);
+      }
+      group.N += Number(VR.rowVal(row, 'N'));
+    }
+    return [...groups.values()].map(group => ({ ...group, N: String(group.N) }));
+  }
+
+  const openStatuses = new Set(JSON.parse(OPEN).map(status => status.toLowerCase()));
+  const unsupportedQuery = result => /HTTP 400\b/.test(result?.error || '');
+
+  async function statusAndSignals(run) {
+    const separate = () => Promise.all([run('statuses'), run('signals')]);
+    if (VR.isLegacyUi()) return separate();
+    const limit = 4096;
+    const rows = await run('statusSignals', limit);
+    if (unsupportedQuery(rows) || rows.length >= limit) return separate();
+    if (!Array.isArray(rows)) return [rows, rows];
+    const openRows = rows.filter(row => openStatuses.has(String(VR.rowVal(row, 'St')).toLowerCase()));
+    // Пустой статус может относиться к узлу без уязвимостей.
+    const statuses = rows.some(row => !VR.rowVal(row, 'St')) ? await run('statuses') : sumGroups(rows, ['St']);
+    return [statuses, sumGroups(openRows, ['T', 'E', 'D', 'P'])];
+  }
+
+  async function enrichTrendTop(trendRaw) {
+    if (!Array.isArray(trendRaw)) return trendRaw;
+    const byKey = {};
+    trendRaw.forEach(r => { const cve = VR.rowVal(r, 'CVE'); if (!cve) return; const hosts = VR.num(VR.rowVal(r, 'Hosts')) || 0, score = VR.num(VR.rowVal(r, 'Score')) || 0; const cur = byKey[cve]; if (!cur || hosts > cur._h || (hosts === cur._h && score > cur._s)) byKey[cve] = { ...r, _h: hosts, _s: score }; });
+    let trendTop = Object.values(byKey).sort((a, b) => b._h - a._h || b._s - a._s).slice(0, 15).map(r => { const o = { ...r }; delete o._h; delete o._s; return o; });
+    trendTop = norm(trendTop);
+    try {
+      const cves = (trendTop || []).map(r => r.CVE).filter(Boolean);
+      if (cves.length) { const e = await VR.ext('enrich', { cves, skipNvd: true }); trendTop.forEach(r => { const x = e.results[r.CVE]; if (x) { r.epss = x.epss?.epss ?? null; r.kev = !!x.kev; } }); }
+    } catch (_) {}
+    return trendTop;
+  }
+
   VR.metrics = async ({ sla, deep = false } = {}) => {
     const s = { ...(await VR.ext('settings-get')), ...(sla || {}) };
     const Q = metricsQueries(s);
     const run = async (name, limit) => { try { return VR.rows(await VR.pdql(Q[name], limit || 200, 0)); } catch (e) { return { error: e.message }; } };
-    const [statuses, slaRows, signals, assets, topHosts, trendRaw] = await Promise.all([run('statuses'), run('sla', 500), run('signals'), run('assets', 500), run('topHosts', 10), run('trendTop', 500)]);
+    const legacy = VR.isLegacyUi();
+    const slaRequest = legacy ? run('sla', 500) : run('slaGrouped', 500).then(rows => unsupportedQuery(rows) ? run('sla', 500) : rows);
+    // При усечённом топе порядок серверных групп влияет на набор строк до локальной сортировки.
+    const trends = legacy ? run('trendTop', 500) : run('trendById', 500).then(rows => unsupportedQuery(rows) || rows.length >= 500 ? run('trendTop', 500) : rows);
+    const [[statuses, signals], slaRows, assets, topHosts, trendTop] = await Promise.all([
+      statusAndSignals(run), slaRequest, run('assets', 500), run('topHosts', 10), trends.then(enrichTrendTop),
+    ]);
     if (!Array.isArray(statuses)) throw new Error(statuses?.error || 'Не удалось получить статусы уязвимостей');
     if (!Array.isArray(slaRows)) throw new Error(slaRows?.error || 'Не удалось получить данные по срокам');
     if (!Array.isArray(signals)) throw new Error(signals?.error || 'Не удалось получить сигналы уязвимостей');
     if (!Array.isArray(assets)) throw new Error(assets?.error || 'Не удалось получить сведения об активах');
-    let trendTop = trendRaw;
-    if (Array.isArray(trendRaw)) {
-      const byKey = {};
-      trendRaw.forEach(r => { const cve = VR.rowVal(r, 'CVE'); if (!cve) return; const hosts = VR.num(VR.rowVal(r, 'Hosts')) || 0, score = VR.num(VR.rowVal(r, 'Score')) || 0; const cur = byKey[cve]; if (!cur || hosts > cur._h || (hosts === cur._h && score > cur._s)) byKey[cve] = { ...r, _h: hosts, _s: score }; });
-      trendTop = Object.values(byKey).sort((a, b) => b._h - a._h || b._s - a._s).slice(0, 15).map(r => { const o = { ...r }; delete o._h; delete o._s; return o; });
-    }
     const sum = (rows, pred) => Array.isArray(rows) ? rows.reduce((a, r) => a + (pred(r) ? (VR.num(VR.rowVal(r, 'N')) || 0) : 0), 0) : 0;
     const flow = [{ New7: sum(slaRows, r => VR.rowVal(r, 'Age') === '0-7'), New30: sum(slaRows, r => ['0-7', '8-30'].includes(VR.rowVal(r, 'Age'))), Fixed: sum(statuses, r => String(VR.rowVal(r, 'St')).toLowerCase() === 'fixed'), Excluded: sum(statuses, r => String(VR.rowVal(r, 'St')).toLowerCase() === 'excluded'), Total: sum(statuses, () => true) }];
-    const out = { generatedAt: new Date().toISOString(), sla: { crit: s.slaCritDays, high: s.slaHighDays, med: s.slaMedDays, low: s.slaLowDays }, statuses: norm(statuses), slaRows: norm(slaRows), signals: norm(signals), flow, assets: norm(assets), topHosts: norm(topHosts), trendTop: norm(trendTop), pdql: Q };
-    try {
-      const cves = (out.trendTop || []).map(r => r.CVE).filter(Boolean);
-      if (cves.length) { const e = await VR.ext('enrich', { cves, skipNvd: true }); out.trendTop.forEach(r => { const x = e.results[r.CVE]; if (x) { r.epss = x.epss?.epss ?? null; r.kev = !!x.kev; } }); }
-    } catch (_) {}
+    const out = { generatedAt: new Date().toISOString(), sla: { crit: s.slaCritDays, high: s.slaHighDays, med: s.slaMedDays, low: s.slaLowDays }, statuses: norm(statuses), slaRows: norm(slaRows), signals: norm(signals), flow, assets: norm(assets), topHosts: norm(topHosts), trendTop, pdql: Q };
     if (deep) {
       try { out.past30 = norm(VR.rows(await VR.pdql(`timepoint(now()-30d) | filter(Host.@Vulners and Host.@Vulners.Status in ${OPEN}) | select(@Host, Host.@Vulners.SeverityRating as Sev, Host.@Vulners.Status as St) | filter(St in ${OPEN}) | group(Sev, COUNT(*) as N)`, 20, 0))); }
       catch (e) { out.past30 = { error: e.message }; }
