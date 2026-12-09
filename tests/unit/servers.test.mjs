@@ -51,3 +51,31 @@ test('запросы идут на порт выбранного сервера 
   ctx.location.hostname = 'nowhere.test'; await VR.loadConfig();
   await assert.rejects(VR.raw.get('/x'), /токен/);
 });
+
+test('смена подключения требует обновить вкладку, popup проверяет новую конфигурацию отдельно', async () => {
+  let listen;
+  const { VR, ctx } = loadVR({ onMessage: fn => { listen = fn; } });
+  let current = { host: 'mp.test', token: 'old', port: '' };
+  const other = { host: 'other.test', token: 'other', port: '' };
+  ctx.chrome.storage.sync.get = (keys, cb) => cb({ servers: [current, other] });
+  const requests = [];
+  ctx.fetch = async (url, opts) => {
+    requests.push([url, opts.headers.Authorization]);
+    return { ok: true, text: async () => '{"version":"28.1"}', headers: { get: () => 'application/json' } };
+  };
+  await VR.loadConfig();
+  other.token = 'updated-other';
+  await VR.checkConnectionChange();
+  await VR.raw.get('/test');
+  current = { host: 'mp.test', token: 'new', port: '8443' };
+  await VR.checkConnectionChange();
+  await assert.rejects(VR.raw.post('/write', {}), /Обновите вкладку/);
+  await assert.rejects(VR.raw.pdql('select(@Host)'), /Обновите вкладку/);
+  const ping = await new Promise(resolve => listen({ type: 'vr-ping' }, {}, resolve));
+  deq(ping, { ok: true, version: '28.1' });
+  assert.deepEqual(requests, [
+    ['https://mp.test/test', 'Bearer old'],
+    ['https://mp.test:8443/api/deployment_configuration/v1/system_info', 'Bearer new'],
+  ]);
+  assert.equal(VR.config().token, 'old');
+});

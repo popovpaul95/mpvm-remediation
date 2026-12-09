@@ -11,6 +11,7 @@ const normHost = v => String(v || '').trim().replace(/^https?:\/\//, '').split('
 // читаются как единственный сервер и удаляются при первом сохранении.
 const list = $('servers');
 let activeHost = '';
+let activeTabId;
 function blocks() { return [...list.querySelectorAll('.srv')]; }
 function readBlock(b) { return { host: normHost(b.querySelector('[data-k=host]').value), port: b.querySelector('[data-k=port]').value.trim(), token: b.querySelector('[data-k=token]').value.trim() }; }
 function readAll() { return blocks().map(readBlock); }
@@ -49,6 +50,7 @@ function storedServers(c) {
 chrome.storage.sync.get(['servers', 'host', 'port', 'token'], c => {
   const servers = storedServers(c);
   chrome.tabs.query({ active: true, currentWindow: true }, tabs => {
+    activeTabId = tabs?.[0]?.id;
     try { activeHost = new URL(tabs?.[0]?.url || '').hostname.toLowerCase(); } catch (_) { activeHost = ''; }
     chrome.storage.local.get([DRAFT], r => {
       const d = r[DRAFT];
@@ -74,7 +76,16 @@ function validate(servers) {
   return true;
 }
 function persist(servers, cb) {
-  chrome.storage.sync.set({ servers }, () => chrome.storage.sync.remove(['host', 'port', 'token'], () => { clearDraft(); cb && cb(); }));
+  chrome.storage.sync.set({ servers }, () => {
+    const error = chrome.runtime.lastError;
+    if (error) { st(`Не удалось сохранить настройки: ${error.message}`, 'err'); return; }
+    chrome.storage.sync.remove(['host', 'port', 'token'], () => {
+      const cleanupError = chrome.runtime.lastError;
+      clearDraft();
+      cb?.();
+      if (cleanupError) st(`Список сохранён, но старые настройки не удалены: ${cleanupError.message}`, 'err');
+    });
+  });
 }
 $('add').addEventListener('click', () => { addBlock(null, true); saveDraft(); });
 $('save').addEventListener('click', () => {
@@ -86,22 +97,29 @@ $('save').addEventListener('click', () => {
 // Проверка подключения: сначала прямой запрос из окна расширения (не зависит от вкладок), при сетевой ошибке
 // (например, самоподписанный сертификат, который принят только во вкладке) - через content-скрипт вкладки сервера.
 const API_INFO = '/api/deployment_configuration/v1/system_info';
-const baseUrl = c => `https://${c.host}${c.port && c.port !== '443' ? ':' + c.port : ''}`;
-async function directCheck(c) {
-  const r = await fetch(baseUrl(c) + API_INFO, { headers: { Authorization: 'Bearer ' + c.token, Accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
+const baseUrl = (c, tab) => {
+  const url = new URL(tab?.url?.startsWith('https://') ? tab.url : `https://${c.host}`);
+  if (c.port) url.port = c.port;
+  return url.origin;
+};
+async function directCheck(c, origin) {
+  const r = await fetch(origin + API_INFO, { headers: { Authorization: 'Bearer ' + c.token, Accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
   if (r.status === 401) throw new Error('токен не принят (401): проверьте персональный токен');
   if (r.status === 403) throw new Error('доступ запрещен (403): у токена нет прав на API');
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const d = await r.json();
   return d?.productVersion || d?.version || '?';
 }
-function findServerTab(c, cb) {
-  chrome.tabs.query({}, tabs => {
-    const same = (tabs || []).filter(t => { try { return new URL(t.url || '').hostname.toLowerCase() === c.host && !t.discarded; } catch (_) { return false; } });
-    cb(same.find(t => t.active) || same[0] || null);
+async function findServerTab(c) {
+  const tabs = await new Promise(resolve => chrome.tabs.query({}, resolve));
+  const same = (tabs || []).filter(t => {
+    if (t.discarded) return false;
+    try { const url = new URL(t.url); return /^(https?:)$/.test(url.protocol) && url.hostname === c.host; }
+    catch (_) { return false; }
   });
+  return same.find(t => t.id != null && t.id === activeTabId) || same.find(t => t.active) || same[0];
 }
-function tabCheck(c, tab) {
+function tabCheck(tab) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Вкладка не ответила за 65 секунд. Обновите страницу сервера')), 65000);
     chrome.tabs.sendMessage(tab.id, { type: 'vr-ping' }, resp => {
@@ -112,13 +130,13 @@ function tabCheck(c, tab) {
   });
 }
 const sst = (b, msg, cls) => { const el = b.querySelector('.srv-st'); el.textContent = msg; el.className = 'srv-st ' + (cls || ''); };
-function offerReload(b, tab, c) {
+function offerReload(b, tab) {
   const el = b.querySelector('.srv-st');
   const btn = document.createElement('button'); btn.textContent = 'Перезагрузить вкладку сервера'; btn.className = 'sec';
   btn.addEventListener('click', () => {
     btn.disabled = true; sst(b, 'Перезагружаем вкладку...');
     chrome.tabs.reload(tab.id, {}, () => {
-      const onDone = (id, info) => { if (id !== tab.id || info.status !== 'complete') return; chrome.tabs.onUpdated.removeListener(onDone); setTimeout(() => tabCheck(c, tab).then(v => sst(b, `Подключено: MaxPatrol VM ${v}`, 'ok')).catch(e => sst(b, 'Ошибка: ' + e.message, 'err')), 1500); };
+      const onDone = (id, info) => { if (id !== tab.id || info.status !== 'complete') return; chrome.tabs.onUpdated.removeListener(onDone); setTimeout(() => tabCheck(tab).then(v => sst(b, `Подключено: MaxPatrol VM ${v}`, 'ok')).catch(e => sst(b, 'Ошибка: ' + e.message, 'err')), 1500); };
       chrome.tabs.onUpdated.addListener(onDone);
     });
   });
@@ -131,18 +149,20 @@ function testServer(b) {
   // Сохраняем весь список: content-скрипт вкладки читает токен из хранилища
   persist(servers, async () => {
     renumber(); st(''); sst(b, 'Проверяем подключение…');
-    try { const v = await directCheck(c); sst(b, `Подключено: MaxPatrol VM ${v}`, 'ok'); return; }
+    const tab = await findServerTab(c).catch(() => undefined);
+    let origin;
+    try { origin = baseUrl(c, tab); }
+    catch (_) { sst(b, 'Ошибка: проверьте адрес сервера', 'err'); return; }
+    try { const v = await directCheck(c, origin); sst(b, `Подключено: MaxPatrol VM ${v}`, 'ok'); return; }
     catch (e) {
       if (!(e instanceof TypeError) && e.name !== 'TimeoutError') { sst(b, 'Ошибка: ' + e.message, 'err'); return; }
       // Сетевая ошибка из окна расширения: пробуем из вкладки сервера
-      findServerTab(c, async tab => {
-        if (!tab) { sst(b, `Сервер не ответил из окна расширения (${e.message}). Откройте вкладку https://${c.host}, примите сертификат и нажмите «Проверить» снова`, 'err'); return; }
-        try { const v = await tabCheck(c, tab); sst(b, `Подключено через вкладку: MaxPatrol VM ${v}`, 'ok'); }
-        catch (e2) {
-          if (e2.noReceiver) { sst(b, 'Во вкладке сервера нет скрипта расширения: так бывает после обновления расширения, пока вкладка не перезагружена.', 'err'); offerReload(b, tab, c); }
-          else sst(b, 'Ошибка: ' + e2.message, 'err');
-        }
-      });
+      if (!tab) { sst(b, `Сервер не ответил из окна расширения (${e.message}). Откройте вкладку ${origin} и нажмите «Проверить» снова`, 'err'); return; }
+      try { const v = await tabCheck(tab); sst(b, `Подключено через вкладку: MaxPatrol VM ${v}`, 'ok'); }
+      catch (e2) {
+        if (e2.noReceiver) { sst(b, 'Во вкладке сервера нет скрипта расширения: так бывает после обновления расширения, пока вкладка не перезагружена.', 'err'); offerReload(b, tab); }
+        else sst(b, 'Ошибка: ' + e2.message, 'err');
+      }
     }
   });
 }

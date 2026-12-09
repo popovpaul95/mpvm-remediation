@@ -42,3 +42,20 @@ test('метки Jira для длинных названий пакетов ра
   assert.notEqual(a, b); assert.ok(a.length <= 45 && b.length <= 45); assert.match(a, /^mpvm-obnovlenie-paketa-libcurl4[a-z0-9-]*-[0-9a-f]{6}$/);
   assert.equal(VR.jiraLabel('OpenSSL 3.x'), 'mpvm-openssl-3-x');
 });
+
+test('Детали пакета образа не включают одноимённый пакет из другого набора', async () => {
+  const { VR } = loadVR();
+  const chosen = { id: 'set-1', displayName: 'backend' };
+  const other = { id: 'set-2', displayName: 'backend' };
+  VR.pdql = async () => ({ records: [{ '@ImageSet': chosen, Pkg: 'libssl', Ver: '1' }] });
+  const q = await VR.queue({ scope: 'images' });
+  assert.equal(q.groups[0].imageId, chosen.id);
+  VR.pdql = async () => ({ records: [
+    { '@ImageSet': chosen, Id: 'chosen', CVE: 'CVE-2025-1111' },
+    { '@ImageSet': other, Id: 'other', CVE: 'CVE-2025-2222' },
+  ] });
+  const detail = await VR.queueDetail({ scope: 'images', ...q.groups[0], limit: 2 });
+  deq(detail.ids, ['chosen']);
+  assert.equal(detail.rawRows, 2);
+  assert.equal(detail.truncated, true);
+});

@@ -78,3 +78,89 @@ test('обзор откатывается к отдельным расчётам
     assert.equal(calls.pdql.some(q => q.includes('group(St, T, E')), mode !== 'legacy');
   }
 });
+
+test('обзор публикует покрытие, узлы и тренды до готовности SLA, истории и внешних сигналов', async () => {
+  const { VR } = loadVR();
+  const sla = Promise.withResolvers(), enrichment = Promise.withResolvers(), history = Promise.withResolvers();
+  const shown = Promise.withResolvers(), historyStarted = Promise.withResolvers();
+  const updates = new Map(), queries = [];
+  VR.pdql = async q => {
+    queries.push(q);
+    if (q.startsWith('timepoint(')) { historyStarted.resolve(); return history.promise; }
+    if (q.includes('as Over)')) return sla.promise;
+    if (q.includes('as CVE,')) return { records: [{ CVE: 'CVE-2025-1111', Hosts: 2, Score: 9, N: 3 }] };
+    return { records: [] };
+  };
+  VR.ext = async op => op === 'enrich' ? enrichment.promise : {};
+  const result = VR.metrics({ deep: true, onProgress: (section, value) => {
+    updates.set(section, value);
+    if (updates.has('assets') && updates.has('topHosts') && updates.has('trendTop')) shown.resolve();
+  } });
+  await shown.promise;
+  assert.match(queries[0], /group\(Imp, Scan, Fresh/);
+  assert.match(queries[1], /sort\(CV desc\)/);
+  assert.equal(updates.has('slaRows'), false);
+  assert.equal(updates.has('trendSignals'), false);
+  assert.equal(queries.some(q => q.startsWith('timepoint(')), false);
+  assert.equal(updates.get('trendTop')[0].CVE, 'CVE-2025-1111');
+
+  sla.resolve({ records: [] });
+  await historyStarted.promise;
+  assert.equal(updates.has('trendSignals'), false);
+  history.resolve({ records: [{ Sev: 'high', N: 2 }] });
+  enrichment.resolve({ results: { 'CVE-2025-1111': { kev: true, epss: { epss: 0.39 } } } });
+  const completed = await result;
+  assert.equal(updates.get('trendTop')[0].epss, undefined);
+  assert.equal(completed.trendTop[0].epss, 0.39);
+  assert.equal(completed.trendTop[0].kev, true);
+  assert.equal(completed.trendTop[0]._h, undefined);
+  assert.equal(completed.past30[0].N, 2);
+});
+
+test('ошибка SLA оставляет опубликованные данные покрытия и статусов', async () => {
+  const { VR } = loadVR({ ext: () => ({}) });
+  const sla = Promise.withResolvers(), otherData = Promise.withResolvers();
+  const updates = new Map(), queries = [];
+  VR.pdql = async q => {
+    queries.push(q);
+    if (q.includes('as Over)')) return sla.promise;
+    return { records: q.includes('group(St, T, E, D, P') ? [{ St: 'new', N: '8' }] : [] };
+  };
+  const result = VR.metrics({ deep: true, onProgress: (section, value) => {
+    updates.set(section, value);
+    if (updates.has('assets') && updates.has('statuses')) otherData.resolve();
+  } });
+  await otherData.promise;
+  assert.equal(updates.get('statuses')[0].N, '8');
+  assert.ok(Array.isArray(updates.get('assets')));
+  assert.equal(updates.has('slaRows'), false);
+  sla.reject(new Error('Таймаут SLA'));
+  await assert.rejects(result, /Таймаут SLA/);
+  assert.equal(updates.get('slaRows').error, 'Таймаут SLA');
+  assert.match(updates.get('past30').error, /пропущен/);
+  assert.equal(queries.some(q => q.startsWith('timepoint(')), false);
+});
+
+test('быстрое обновление запрашивает только покрытие активов и топ-10 узлов', async () => {
+  const { VR, calls } = loadVR({ ext: () => ({}) });
+  const published = [];
+  const result = await VR.metrics({ quick: true, deep: true, onProgress: part => published.push(part) });
+  assert.equal(calls.pdql.length, 2);
+  assert.match(calls.pdql[0].pdql, /group\(Imp, Scan, Fresh/);
+  assert.match(calls.pdql[1].pdql, /sort\(CV desc\) \| limit\(10\)$/);
+  assert.equal(calls.pdql[1].limit, 10);
+  assert.equal(result.quick, true);
+  assert.equal('slaRows' in result, false);
+  assert.equal('statuses' in result, false);
+  assert.equal('past30' in result, false);
+  assert.deepEqual(published, ['base', 'assets', 'topHosts']);
+});
+
+test('полный пересчёт получает первые 15 трендов после сортировки на стороне MP VM', async () => {
+  const { VR, calls } = loadVR({ ext: () => ({}) });
+  await VR.metrics();
+  const trends = calls.pdql.filter(c => c.pdql.includes('group(CVE, MAX(Score)'));
+  assert.equal(trends.length, 1);
+  assert.equal(trends[0].limit, 15);
+  assert.match(trends[0].pdql, /sort\(Hosts desc, Score desc, CVE asc\) \| limit\(15\)$/);
+});

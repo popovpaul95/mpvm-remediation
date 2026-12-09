@@ -53,12 +53,16 @@ window.VR = window.VR || {};
   };
   VR.maskSecret = v => { const s = String(v ?? ''); return s === '' ? '(пусто)' : s.length <= 2 ? '*'.repeat(s.length) : s[0] + '*'.repeat(Math.min(10, s.length - 1)); };
   // Собрать учетные записи по всем типам проверок. onProgress(done, total). Пароли хранятся для вердикта.
-  VR.auditCredentials = async ({ limit = 5000, onProgress } = {}) => {
+  VR.auditCredentials = async ({ limit = 5000, previewLimit, onProgress } = {}) => {
     const items = [], failed = [], seen = new Set();
+    let incomplete = false;
     for (let i = 0; i < CRED_CHECKS.length; i++) {
       const [type, service, sub] = CRED_CHECKS[i];
+      const readLimit = previewLimit == null ? limit : Math.min(limit, previewLimit - items.length);
       try {
-        for (const r of rows(await VR.pdql(VR.credPdql(type, sub || '', limit), limit, 0))) {
+        const page = rows(await VR.pdql(VR.credPdql(type, sub || '', readLimit), readLimit, 0));
+        if (page.length >= readLimit) incomplete = true;
+        for (const r of page.slice(0, readLimit)) {
           const login = rowVal(r, 'Login'); if (login == null || login === '') continue;
           const host = getVal(r, '@Host');
           const it = { host: host?.name || '', hostId: rowVal(r, 'HostId') || host?.id || '', imp: rowVal(r, 'Imp'), os: rowVal(r, 'OS'), port: rowVal(r, 'Port'), proto: rowVal(r, 'Proto'), check: rowVal(r, 'Chk'), service, type, login: String(login), password: String(rowVal(r, 'Pwd') ?? '') };
@@ -69,9 +73,10 @@ window.VR = window.VR || {};
         }
       } catch (e) { failed.push({ type, service, error: e.message }); }
       if (onProgress) onProgress(i + 1, CRED_CHECKS.length);
+      if (previewLimit != null && items.length >= previewLimit) break;
     }
     const byService = {}; items.forEach(i => { byService[i.service] = (byService[i.service] || 0) + 1; });
-    return { items, failed, generatedAt: new Date().toISOString(),
+    return { items, failed, incomplete, generatedAt: new Date().toISOString(),
       summary: { accounts: items.length, hosts: new Set(items.map(i => i.hostId || i.host)).size, k23: items.filter(i => i.k23).length,
         byService: Object.entries(byService).map(([service, n]) => ({ service, n })).sort((a, b) => b.n - a.n) } };
   };
@@ -97,36 +102,59 @@ window.VR = window.VR || {};
   VR.pdqlTargets = async ({ pdql, preferFqdn = true, limit = 5000 } = {}) => {
     let q = String(pdql || '').trim();
     if (!q) throw new Error('Укажите условие выборки, например filter(WindowsHost)');
-    q = q.replace(/\|\s*select\s*\([^)]*\)\s*$/i, '').replace(/\|\s*limit\s*\(\d+\)\s*$/i, '').trim();
-    const full = `${q} | select(@Host, Host.@Id as HostId, Host.Fqdn as Fqdn, Host.IpAddress as Ip, Host.OsName as OS, Host.@Importance as Imp) | limit(${limit})`;
+    const limitStage = /(?:^|\|)\s*limit\s*\(\s*(\d+)\s*\)\s*$/i;
+    const takeLimit = () => {
+      const suffix = limitStage.exec(q);
+      if (!suffix) return Infinity;
+      q = q.slice(0, suffix.index).trim();
+      return Number(suffix[1]);
+    };
+    const lastLimit = takeLimit();
+    q = q.replace(/(?:^|\|)\s*select\s*\([^)]*\)\s*$/i, '').trim();
+    const requested = Math.min(lastLimit, takeLimit());
+    const pageSize = Math.min(limit, requested);
+    if (!Number.isSafeInteger(pageSize) || pageSize < 1) throw new Error('Число целей в limit должно быть положительным целым');
+    const projection = 'select(@Host, Host.@Id as HostId, Host.Fqdn as Fqdn, Host.IpAddress as Ip, Host.OsName as OS, Host.@Importance as Imp)';
+    const full = [q, projection, 'sort(HostId asc)', `limit(${pageSize})`].filter(Boolean).join(' | ');
     const seen = new Set(), targets = [], hosts = [];
-    for (const r of rows(await VR.pdql(full, limit, 0))) {
+    for (const r of rows(await VR.pdql(full, pageSize, 0)).slice(0, pageSize)) {
       const h = getVal(r, '@Host'), fqdn = rowVal(r, 'Fqdn'), ip = rowVal(r, 'Ip');
       const target = (preferFqdn && fqdn) ? String(fqdn) : (ip ? String(ip) : (fqdn ? String(fqdn) : ''));
       hosts.push({ host: h?.name || '', id: rowVal(r, 'HostId') || h?.id || '', fqdn: fqdn || '', ip: ip || '', os: rowVal(r, 'OS'), imp: rowVal(r, 'Imp'), target });
       if (target && !seen.has(target.toLowerCase())) { seen.add(target.toLowerCase()); targets.push(target); }
     }
-    return { pdql: full, hosts, targets, noTarget: hosts.filter(x => !x.target).length };
+    return { pdql: full, hosts, targets, truncated: hosts.length >= pageSize && requested > pageSize, noTarget: hosts.filter(x => !x.target).length };
   };
   const TASKS = '/api/scanning/v3/scanner_tasks';
   VR.tasks = async () => {
-    const d = await VR.get(TASKS, { limit: 500 });
+    const d = await VR.get(TASKS, { mainFilter: 'all', additionalFilter: 'scan' });
     return (Array.isArray(d) ? d : d?.items || []).map(t => ({ id: t.id, name: t.name, status: t.status, profile: t.profile?.name || '', agent: t.agent?.name || '', module: t.module?.name || t.module?.id || '', targets: t.include?.targets || [], groups: (t.include?.assetsGroups || []).map(g => g.name), lastRun: t.lastRun }));
   };
   VR.task = id => VR.get(`${TASKS}/${id}`);
-  // Тело для создания/правки задачи из исходной задачи-образца: меняем только цели.
-  VR.taskBodyWithTargets = (src, targets, { name, description, preferFqdn } = {}) => ({
+  const excludedIds = values => (values || []).map(value => {
+    const id = typeof value === 'string' ? value : value?.id;
+    if (!id) throw new Error('Не удалось сохранить исключения задачи: отсутствует идентификатор');
+    return { id };
+  });
+  // Исключения сохраняются в обоих режимах. Расписание копии отключено.
+  VR.taskBodyWithTargets = (src, targets, { name, description, preferFqdn, preserveSchedule = false } = {}) => ({
     name: name || src.name, description: description != null ? description : (src.description || ''),
     agent: src.agent?.id || src.agent || null,
     component: src.component || null,
     scope: src.scope?.id || src.scope,
     profile: src.profile?.id || src.profile,
     include: { assets: [], targets: [...targets], assetsGroups: [] },
-    exclude: { assets: [], targets: [], assetsGroups: [] },
+    exclude: {
+      assets: excludedIds(src.exclude?.assets),
+      targets: [...(src.exclude?.targets || [])],
+      assetsGroups: excludedIds(src.exclude?.assetsGroups),
+    },
     isFqdnPriority: preferFqdn != null ? !!preferFqdn : (src.isFqdnPriority !== false),
     hostDiscovery: src.hostDiscovery || { enabled: false, profile: null },
     credentials: (src.credentials || []).map(c => (typeof c === 'string' ? c : c.id)),
-    triggerParameters: { isEnabled: false, type: 'Daily', timeZone: '+03:00', atTime: '09:00:00', fromDate: VR.plusDays(0), daysOfWeek: ['monday'] },
+    triggerParameters: preserveSchedule && src.triggerParameters ? { ...src.triggerParameters } : { isEnabled: false, type: 'Daily', timeZone: '+03:00', atTime: '09:00:00', fromDate: VR.plusDays(0), daysOfWeek: ['monday'] },
+    ...(src.overrides != null ? { overrides: src.overrides } : {}),
+    ...(src.deniedScanSettings != null ? { deniedScanSettings: src.deniedScanSettings } : {}),
   });
   VR.createTask = body => VR.post(TASKS, body);               // -> {id}
   VR.updateTask = (id, body) => VR.put(`${TASKS}/${id}`, body);
@@ -151,16 +179,7 @@ window.VR = window.VR || {};
       if (!all) throw e;
       flat = Array.isArray(all) ? all : (all.items || []);
     }
-    const dyn = flat.filter(g => g.groupType === 'dynamic').map(g => ({ id: g.id, name: g.name, treePath: g.treePath || g.name, predicate: g.predicate || '', isReadOnly: !!g.isReadOnly, isInvalid: !!g.isInvalidPredicate }));
-    // Иерархия не содержит сам запрос: дотягиваем predicate по каждой группе (по 8 параллельно, best-effort).
-    const need = dyn.filter(g => !g.predicate);
-    for (let i = 0; i < need.length; i += 8) {
-      await Promise.all(need.slice(i, i + 8).map(async g => {
-        try { const info = await VR.groupInfo(g.id); g.predicate = info.predicate || ''; if (info.isInvalidPredicate) g.isInvalid = true; }
-        catch (_) { g.predicateUnavailable = true; }
-      }));
-    }
-    return dyn;
+    return flat.filter(g => g.groupType === 'dynamic').map(g => ({ id: g.id, name: g.name, treePath: g.treePath || g.name, predicate: typeof g.predicate === 'string' ? g.predicate : null, isReadOnly: !!g.isReadOnly, isInvalid: !!g.isInvalidPredicate }));
   };
   VR.groupInfo = id => VR.get(`${GRP_READ}/${id}`);
   VR.validatePredicate = predicate => VR.post(`${GRP_WRITE}/predicate/validate`, { predicate });   // -> {isValid, isPotentiallySlow}
@@ -175,17 +194,18 @@ window.VR = window.VR || {};
   //    Тело записи: targets:{allModulesExclusion, moduleIds, assetGroupIds, assetIds, networkAddresses}.
   // ════════════════════════════════════════════════════════════════════════
   const EXCL = '/api/scanning/v1/global-exclusions';
+  const dedup = arr => { const seen = new Set(), out = []; for (const v of arr || []) { const k = String(v).trim(); if (k && !seen.has(k)) { seen.add(k); out.push(k); } } return out; };
+  const dedupById = arr => { const seen = new Set(), out = []; for (const v of arr || []) { const id = v && v.id; if (id && !seen.has(id)) { seen.add(id); out.push(v); } } return out; };
   VR.exclusionList = async () => {
     const d = await VR.get(EXCL);
     return (Array.isArray(d) ? d : []).map(e => {
       const t = e.targets || {};
-      const nets = t.networkAddresses || [];
-      const dup = nets.length - new Set(nets.map(x => String(x).trim())).size;
-      return { id: e.id, name: e.name, description: e.description || '', allModules: !!t.allModulesExclusion, modules: t.modules || [], assetGroups: t.assetGroups || [], assets: t.assets || [], networks: nets, counts: { groups: (t.assetGroups || []).length, assets: (t.assets || []).length, networks: nets.length, dupNetworks: dup } };
+      const networks = t.networkAddresses || [], assets = t.assets || [], assetGroups = t.assetGroups || [];
+      const counts = { groups: assetGroups.length, assets: assets.length, networks: networks.length,
+        dupGroups: assetGroups.length - dedupById(assetGroups).length, dupAssets: assets.length - dedupById(assets).length, dupNetworks: networks.length - dedup(networks).length };
+      return { id: e.id, name: e.name, description: e.description || '', allModules: !!t.allModulesExclusion, modules: t.modules || [], assetGroups, assets, networks, counts };
     });
   };
-  const dedup = arr => { const seen = new Set(), out = []; for (const v of arr || []) { const k = String(v).trim(); if (k && !seen.has(k)) { seen.add(k); out.push(k); } } return out; };
-  const dedupById = arr => { const seen = new Set(), out = []; for (const v of arr || []) { const id = v && v.id; if (id && !seen.has(id)) { seen.add(id); out.push(v); } } return out; };
   VR.exclusionBody = e => ({ name: e.name, description: e.description || '', targets: { allModulesExclusion: e.allModules !== false, moduleIds: (e.modules || []).map(m => m.id || m), assetGroupIds: dedupById(e.assetGroups).map(g => g.id), assetIds: dedupById(e.assets).map(a => a.id), networkAddresses: dedup(e.networks) } });
   VR.saveExclusion = (id, e) => id ? VR.put(`${EXCL}/${id}`, { id, ...VR.exclusionBody(e) }) : VR.post(EXCL, VR.exclusionBody(e));
   VR.deleteExclusion = id => VR.del(`${EXCL}/${id}`);
@@ -193,16 +213,25 @@ window.VR = window.VR || {};
   VR.dedupExclusion = async e => {
     const before = { networks: (e.networks || []).length, assets: (e.assets || []).length, groups: (e.assetGroups || []).length };
     const cleaned = { ...e, networks: dedup(e.networks), assets: dedupById(e.assets), assetGroups: dedupById(e.assetGroups) };
-    await VR.saveExclusion(e.id, cleaned);
     const after = { networks: cleaned.networks.length, assets: cleaned.assets.length, groups: cleaned.assetGroups.length };
-    return { removed: { networks: before.networks - after.networks, assets: before.assets - after.assets, groups: before.groups - after.groups }, after };
+    const removed = { networks: before.networks - after.networks, assets: before.assets - after.assets, groups: before.groups - after.groups };
+    if (removed.networks || removed.assets || removed.groups) await VR.saveExclusion(e.id, cleaned);
+    return { removed, after };
   };
 
   // ════════════════════════════════════════════════════════════════════════
   // 5. Обозреватель модели актива: собранные поля и готовый путь для PDQL
   //    Метаданные модели: GET /api/assets/metadata/{ТипУзла}. Корень — Core.Host.
   // ════════════════════════════════════════════════════════════════════════
-  VR.modelType = async type => VR.get(`/api/assets/metadata/${encodeURIComponent(type)}`);
+  const modelMetadata = new Map();
+  VR.modelType = async type => {
+    const cached = modelMetadata.get(type);
+    if (cached?.expires > Date.now()) return cached.request;
+    const entry = { request: VR.get(`/api/assets/metadata/${encodeURIComponent(type)}`), expires: Date.now() + 300000 };
+    modelMetadata.set(type, entry);
+    try { return await entry.request; }
+    catch (e) { if (modelMetadata.get(type) === entry) modelMetadata.delete(type); throw e; }
+  };
   // Разворачиваем модель вглубь по ссылкам type до глубины depth. Возвращаем плоский список путей PDQL.
   VR.modelTree = async ({ root = 'Core.Host', depth = 2 } = {}) => {
     const cache = new Map(), out = [];
@@ -213,7 +242,8 @@ window.VR = window.VR || {};
       for (let i = 0; i < level.length; i += 4) {
         await Promise.all(level.slice(i, i + 4).map(async type => {
           let meta;
-          try { meta = await VR.modelType(type); } catch (_) {}
+          try { meta = await VR.modelType(type); }
+          catch (e) { if (type === root) throw e; }
           cache.set(type, meta);
           if (remaining > 1) for (const p of meta?.properties || []) if (nested(p)) next.add(p.type);
         }));

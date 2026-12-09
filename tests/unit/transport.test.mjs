@@ -53,6 +53,28 @@ test('Связь с background: отсутствие callback прекращае
   timer(); await result; callback({ ok: true, result: { key: 'TEST-1' } });
 });
 
+test('Отключённый контекст Chrome очищает таймер и останавливает запросы из старой вкладки', async () => {
+  for (const throwsSynchronously of [true, false]) {
+    const { VR, ctx } = loadVR();
+    let messages = 0, cleared = 0;
+    ctx.setTimeout = () => 1;
+    ctx.clearTimeout = id => { assert.equal(id, 1); cleared++; };
+    ctx.chrome.runtime.sendMessage = (_, cb) => {
+      messages++;
+      if (throwsSynchronously) throw new Error('Extension context invalidated.');
+      ctx.chrome.runtime.lastError = { message: 'Extension context invalidated.' };
+      cb();
+    };
+    await assert.rejects(VR.ext('settings-get'), /Обновите вкладку MaxPatrol VM/);
+    assert.equal(VR.contextUnavailable(), true);
+    await assert.rejects(VR.ext('settings-get'), /Обновите вкладку MaxPatrol VM/);
+    await assert.rejects(VR.raw.pdql('select(@Host)'), /Обновите вкладку MaxPatrol VM/);
+    await assert.rejects(VR.raw.post('/write', {}), /Обновите вкладку MaxPatrol VM/);
+    assert.equal(messages, 1);
+    assert.equal(cleared, 1);
+  }
+});
+
 function background() {
   const memory = {}; let listener;
   const ctx = { console, URL, URLSearchParams, setTimeout, clearTimeout, Blob, FormData, btoa,
@@ -82,11 +104,65 @@ test('PDQL: готовый результат читается сразу, по�
   const events = [];
   ctx.setTimeout = (resolve, ms) => { events.push(ms); resolve(); };
   let tries = 0;
-  ctx.fetch = async () => {
+  ctx.fetch = async (_, { cache }) => {
+    assert.equal(cache, 'no-store');
     events.push('GET');
-    if (++tries < 3) return { ok: false, status: 404 };
+    if (++tries < 7) return { ok: false, status: 404 };
     return { ok: true, json: async () => ({ records: [] }) };
   };
   await VR.raw.pdql('select(@Host)');
-  assert.deepEqual(events, ['GET', 300, 'GET', 2000, 'GET']);
+  assert.deepEqual(events, ['GET', 250, 'GET', 350, 'GET', 600, 'GET', 1000, 'GET', 2000, 'GET', 2000, 'GET']);
+});
+
+test('API: пустой порт наследуется из вкладки, а явный порт имеет приоритет', async () => {
+  const { VR, ctx } = loadVR();
+  ctx.location.href = 'https://mp.test:8443/mpx/common/am/assets';
+  let port = '';
+  ctx.chrome.storage.sync.get = (_, reply) => reply({ host: 'mp.test', port, token: 'pat_test' });
+  const urls = [];
+  ctx.fetch = async url => { urls.push(url); return { ok: true, headers: { get: () => 'application/json' }, text: async () => '{}' }; };
+  await VR.loadConfig(); await VR.raw.get('/test');
+  port = '443'; await VR.loadConfig(); await VR.raw.get('/test');
+  assert.deepEqual(urls, ['https://mp.test:8443/test', 'https://mp.test/test']);
+});
+
+test('PDQL: объединяются только одновременно выполняющиеся одинаковые чтения', async () => {
+  const { VR, ctx } = loadVR(); await VR.loadConfig();
+  let posts = 0;
+  const reads = [];
+  VR.post = async () => ({ token: `query-${++posts}` });
+  ctx.fetch = async url => { reads.push(url); return { ok: true, json: async () => ({ records: [] }) }; };
+  const query = 'select(@Host)';
+  await Promise.all([VR.raw.pdql(query), VR.raw.pdql(query), VR.raw.pdql(query, 100, 100)]);
+  assert.equal(posts, 2);
+  assert.equal(reads.length, 2);
+  assert.match(reads[1], /offset=100/);
+  await VR.raw.pdql(query);
+  assert.equal(posts, 3);
+  await Promise.all([VR.raw.pdql(query), VR.raw.pdql(query, 100, 0, { fresh: true })]);
+  assert.equal(posts, 5);
+});
+
+test('PDQL: запись разрывает объединение чтений, а чтение сохраняет токен начала запроса', async () => {
+  const { VR, ctx } = loadVR(); await VR.loadConfig();
+  const submissions = [], reads = [];
+  VR.post = () => new Promise(resolve => submissions.push(resolve));
+  ctx.fetch = async (url, options) => {
+    if (options.method === 'POST') return { ok: true, headers: { get: () => 'application/json' }, text: async () => '{}' };
+    reads.push([url, options.headers.Authorization]);
+    return { ok: true, json: async () => ({ records: [] }) };
+  };
+  const read = VR.raw.pdql('select(@Host)');
+  await VR.raw.post('/test-write', {});
+  const fresh = VR.raw.pdql('select(@Host)');
+  assert.equal(submissions.length, 2);
+  ctx.chrome.storage.sync.get = (_, reply) => reply({ host: 'mp.test', port: '8443', token: 'different_token' });
+  await VR.loadConfig();
+  const changed = VR.raw.pdql('select(@Host)');
+  assert.equal(submissions.length, 3);
+  submissions.forEach((resolve, i) => resolve({ token: `query-${i}` }));
+  await Promise.all([read, fresh, changed]);
+  assert.deepEqual(reads.map(([url, auth]) => [new URL(url).origin, auth]), [
+    ['https://mp.test', 'Bearer pat_test'], ['https://mp.test', 'Bearer pat_test'], ['https://mp.test:8443', 'Bearer different_token'],
+  ]);
 });

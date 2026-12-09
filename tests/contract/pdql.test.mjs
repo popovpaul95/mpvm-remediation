@@ -8,6 +8,8 @@ import { loadVR, unescPdql, deq } from '../unit/_load.mjs';
 async function collect() {
   const sla = { slaCritDays: 1, slaHighDays: 7, slaMedDays: 30, slaLowDays: 90 };
   const { VR, calls } = loadVR({ ext: op => op === 'settings-get' ? sla : op === 'enrich' ? { results: {} } : null });
+  VR.systemInfo = async () => ({ productVersion: '28.1.49339' });
+  await VR.product();
   const named = {};
   const grab = async (name, fn) => { const start = calls.pdql.length; try { await fn(); } catch (_) {} calls.pdql.slice(start).forEach((c, i) => { named[name + (i ? '#' + i : '')] = c.pdql; }); };
   for (const scope of ['softs', 'packages', 'os', 'images']) {
@@ -95,9 +97,10 @@ test('корзины возраста в обзоре и в выборке по 
 
 test('тяжелые сводки 28.1: статус фильтруется после select, узлы очереди считаются по ID', async () => {
   const { named } = await collect();
+  assert.match(named['queue:softs'], /^filter\(Host\.Softs\) \| select\(/);
+  assert.match(named['queue:os'], /^select\(/);
   for (const scope of ['softs', 'os']) {
     const q = named['queue:' + scope];
-    assert.match(q, /^select\(/);
     assert.match(q, /Host\.@Id as HostId/);
     assert.match(q, /COUNTUNIQUE\(HostId\) as Hosts/);
     assert.match(q, /filter\(St in \[[^\]]+\] and Score >= 7\)/);

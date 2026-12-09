@@ -1,9 +1,7 @@
 'use strict';
 // Дата ГГГГ-ММ-ДД для показа: ДД-ММ-ГГГГ
 const ruDate = v => { const s = String(v || ''); return /^\d{4}-\d{2}-\d{2}/.test(s) ? `${s.slice(8, 10)}-${s.slice(5, 7)}-${s.slice(0, 4)}` : s; };
-// Service worker: внешние источники по CVE (EPSS, CISA KEV, NVD, GitHub), настройки
-// модуля и кэши. Запросы к самому MaxPatrol VM выполняет content-скрипт со страницы
-// стенда (тот же origin, Bearer-токен), сюда они не приходят.
+// Service worker: внешние источники по CVE, настройки, кэши и общий расчёт очереди.
 
 const DEFAULT_SETTINGS = {
   epssEnabled: true,
@@ -17,6 +15,9 @@ const DEFAULT_SETTINGS = {
   slaMedDays: 30,      // внутренняя норма
   slaLowDays: 90,
   queueLimit: 300,
+  queueAutoEnabled: true,
+  queueQuietStart: '02:00',
+  queueQuietEnd: '04:00',
   sameTabLinks: true, // переходы с дашборда в текущей вкладке
   // Jira: Cloud (email + API token, Basic) или Server/DC (персональный токен, Bearer)
   jiraUrl: '',
@@ -44,8 +45,28 @@ function log(level, msg) {
   if (LOG.length > 200) LOG.shift();
 }
 
-const storeGet = keys => new Promise(r => chrome.storage.local.get(keys, r));
-const storeSet = obj => new Promise(r => chrome.storage.local.set(obj, r));
+const storeGet = keys => new Promise((resolve, reject) => chrome.storage.local.get(keys, value => {
+  const error = chrome.runtime.lastError;
+  if (error) reject(new Error(error.message)); else resolve(value);
+}));
+const storeSet = obj => new Promise((resolve, reject) => chrome.storage.local.set(obj, () => {
+  const error = chrome.runtime.lastError;
+  if (error) reject(new Error(error.message)); else resolve();
+}));
+const storageUpdates = new Map();
+async function updateStored(key, update) {
+  const previous = storageUpdates.get(key) || Promise.resolve();
+  const next = previous.catch(() => {}).then(async () => {
+    const stored = await storeGet([key]);
+    const value = update(stored[key]);
+    if (value !== stored[key]) await storeSet({ [key]: value });
+    return value;
+  });
+  storageUpdates.set(key, next);
+  try { return await next; }
+  finally { if (storageUpdates.get(key) === next) storageUpdates.delete(key); }
+}
+const saveCache = (key, entries) => updateStored(key, cached => ({ ...cached, ...entries }));
 async function settings() {
   const { vr_settings } = await storeGet(['vr_settings']);
   return { ...DEFAULT_SETTINGS, ...(vr_settings || {}) };
@@ -76,39 +97,47 @@ async function fetchJson(url, headers, timeout = 20000) {
 async function epss(cves) {
   const now = Date.now();
   const { vr_epss } = await storeGet(['vr_epss']);
-  const cache = vr_epss || {};
+  let cache = vr_epss || {};
   const need = cves.filter(c => !cache[c] || now - cache[c].ts > TTL.epss);
+  const entries = {};
   for (let i = 0; i < need.length; i += 100) {
     const batch = need.slice(i, i + 100);
     try {
       const d = await fetchJson(`${URLS.epss}?cve=${batch.join(',')}`);
       const seen = new Set();
-      (d.data || []).forEach(x => { cache[x.cve] = { epss: num(x.epss), percentile: num(x.percentile), date: x.date, ts: now }; seen.add(x.cve); });
-      batch.filter(c => !seen.has(c)).forEach(c => { cache[c] = { epss: null, percentile: null, date: null, ts: now }; });
+      if (!Array.isArray(d?.data)) throw new Error('некорректный ответ источника');
+      d.data.forEach(x => { entries[x.cve] = { epss: num(x.epss), percentile: num(x.percentile), date: x.date, ts: now }; seen.add(x.cve); });
+      batch.filter(c => !seen.has(c)).forEach(c => { entries[c] = { epss: null, percentile: null, date: null, ts: now }; });
     } catch (e) { log('WARN', `EPSS: ${e.message}`); break; }
   }
-  await storeSet({ vr_epss: cache });
+  if (Object.keys(entries).length) cache = await saveCache('vr_epss', entries);
   const out = {}; cves.forEach(c => { if (cache[c]) out[c] = cache[c]; });
   return out;
 }
 
+let kevRequest;
+async function fetchKev() {
+  const d = await fetchJson(URLS.kev);
+  if (!Array.isArray(d?.vulnerabilities)) throw new Error('CISA вернула некорректный каталог');
+  const byCve = {};
+  for (const v of d.vulnerabilities) {
+    byCve[v.cveID] = { vendor: v.vendorProject, product: v.product, name: v.vulnerabilityName, dateAdded: v.dateAdded, dueDate: v.dueDate, ransomware: v.knownRansomwareCampaignUse, action: v.requiredAction };
+  }
+  const cat = { ts: Date.now(), dateReleased: d.dateReleased, count: d.count, byCve };
+  await storeSet({ vr_kev: cat });
+  log('INFO', `KEV обновлен: ${d.count}`);
+  return cat;
+}
 async function kevCatalog(force) {
   const now = Date.now();
   const { vr_kev } = await storeGet(['vr_kev']);
   if (!force && vr_kev && now - vr_kev.ts < TTL.kev) return vr_kev;
   try {
-    const d = await fetchJson(URLS.kev);
-    const byCve = {};
-    (d.vulnerabilities || []).forEach(v => {
-      byCve[v.cveID] = { vendor: v.vendorProject, product: v.product, name: v.vulnerabilityName, dateAdded: v.dateAdded, dueDate: v.dueDate, ransomware: v.knownRansomwareCampaignUse, action: v.requiredAction };
-    });
-    const cat = { ts: now, dateReleased: d.dateReleased, count: d.count, byCve };
-    await storeSet({ vr_kev: cat });
-    log('INFO', `KEV обновлен: ${d.count}`);
-    return cat;
+    kevRequest ||= fetchKev().finally(() => { kevRequest = null; });
+    return await kevRequest;
   } catch (e) {
     log('WARN', `KEV: ${e.message}`);
-    return vr_kev || { ts: 0, byCve: {}, error: e.message };
+    return { ts: 0, byCve: {}, ...vr_kev, error: e.message };
   }
 }
 
@@ -137,21 +166,21 @@ function parseNvd(item) {
 async function nvd(cves, s) {
   const now = Date.now();
   const { vr_nvd } = await storeGet(['vr_nvd']);
-  const cache = vr_nvd || {};
+  let cache = vr_nvd || {};
   const need = cves.filter(c => !cache[c] || now - cache[c].ts > TTL.nvd);
   const headers = s.nvdApiKey ? { apiKey: s.nvdApiKey } : {};
-  const max = s.nvdApiKey ? 40 : 5;
-  const deadline = Date.now() + 90000;
-  for (const c of need.slice(0, max)) {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) break;
+  const entries = {};
+  for (let i = 0; i < need.length; i += 100) {
+    const batch = need.slice(i, i + 100);
     try {
-      const d = await fetchJson(`${URLS.nvd}?cveId=${c}`, headers, Math.min(20000, remaining));
-      cache[c] = { ...(parseNvd((d.vulnerabilities || [])[0]) || { missing: true }), ts: now };
-      if (!s.nvdApiKey) await new Promise(r => setTimeout(r, 6500));
-    } catch (e) { log('WARN', `NVD ${c}: ${e.message}`); if (/403|429/.test(e.message)) break; }
+      const d = await fetchJson(`${URLS.nvd}?cveIds=${batch.join(',')}`, headers);
+      if (!Array.isArray(d?.vulnerabilities)) throw new Error('некорректный ответ источника');
+      const found = new Map(d.vulnerabilities.map(item => [item?.cve?.id, parseNvd(item)]));
+      const ts = Date.now();
+      for (const cve of batch) entries[cve] = { ...(found.get(cve) || { missing: true }), ts };
+    } catch (e) { log('WARN', `NVD: ${e.message}`); break; }
   }
-  await storeSet({ vr_nvd: cache });
+  if (Object.keys(entries).length) cache = await saveCache('vr_nvd', entries);
   const out = {}; cves.forEach(c => { if (cache[c]) out[c] = cache[c]; });
   return { data: out, skipped: need.filter(c => !cache[c] || now - cache[c].ts > TTL.nvd).length };
 }
@@ -191,11 +220,18 @@ function jiraHeaders(s) {
   else h.Authorization = 'Basic ' + btoa(`${(s.jiraUser || '').trim()}:${(s.jiraToken || '').trim()}`);
   return h;
 }
-async function jira(method, path, body) {
-  const s = await settings();
+function jiraBase(s) {
   const base = String(s.jiraUrl || '').trim().replace(/\/+$/, '');
   if (!base) throw new Error('Не задан адрес Jira (настройки)');
-  if (!s.jiraToken) throw new Error('Не задан токен Jira (настройки)');
+  if (!s.jiraToken?.trim()) throw new Error('Не задан токен Jira (настройки)');
+  let url;
+  try { url = new URL(base); } catch (_) {}
+  if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error('Укажите полный HTTP(S)-адрес Jira без учетных данных и параметров');
+  return base;
+}
+async function jira(method, path, body, s) {
+  s ??= await settings();
+  const base = jiraBase(s);
   let r, text;
   try { await withNetworkTimeout(async signal => {
     r = await fetch(base + path, { method, headers: jiraHeaders(s), body: body != null ? JSON.stringify(body) : undefined, signal });
@@ -206,17 +242,22 @@ async function jira(method, path, body) {
     let msg = text.slice(0, 300);
     try { const j = JSON.parse(text); msg = [...(j.errorMessages || []), ...Object.entries(j.errors || {}).map(([k, v]) => `${k}: ${v}`)].join('; ') || msg; } catch (_) {}
     if (r.status === 401) msg = 'Jira отвергла учетные данные (401). Cloud: email + API token, Server/DC: персональный токен (Bearer)';
-    throw new Error(`Jira HTTP ${r.status}: ${msg}`);
+    throw Object.assign(new Error(`Jira HTTP ${r.status}: ${msg}`), { status: r.status });
   }
   return text ? JSON.parse(text) : null;
 }
 // Приоритет Jira по уровню: имена стандартные, при отсутствии в проекте Jira вернет ошибку и поле уберется
 const JIRA_PRIORITY = { P0: 'Highest', P1: 'High', P2: 'Medium', P3: 'Low' };
+const jiraSearchPaths = new Map();
 
 const OPS = {
   'jira-test': async () => {
-    const me = await jira('GET', '/rest/api/2/myself');
-    const info = await jira('GET', '/rest/api/2/serverInfo').catch(() => null);
+    const s = await settings();
+    const [me, info] = await Promise.all([
+      jira('GET', '/rest/api/2/myself', undefined, s),
+      jira('GET', '/rest/api/2/serverInfo', undefined, s).catch(() => null),
+    ]);
+    if (info?.deploymentType === 'Cloud') jiraSearchPaths.set(jiraBase(s), '/search/jql');
     return { user: me.displayName || me.name || me.emailAddress, version: info?.version || '?', deploymentType: info?.deploymentType || '?' };
   },
   'jira-projects': async () => {
@@ -239,18 +280,18 @@ const OPS = {
     if (p.priority && JIRA_PRIORITY[p.priority]) fields.priority = { name: JIRA_PRIORITY[p.priority] };
     if (p.dueDate) fields.duedate = p.dueDate;
     let created;
-    try { created = await jira('POST', '/rest/api/2/issue', { fields }); }
+    try { created = await jira('POST', '/rest/api/2/issue', { fields }, s); }
     catch (e) {
       // Проект без приоритетов/сроков: повторяем без необязательных полей
-      if (/Jira HTTP 400:/.test(e.message) && /priority|duedate/i.test(e.message)) { delete fields.priority; delete fields.duedate; created = await jira('POST', '/rest/api/2/issue', { fields }); }
+      if (e.status === 400 && /priority|duedate/i.test(e.message)) { delete fields.priority; delete fields.duedate; created = await jira('POST', '/rest/api/2/issue', { fields }, s); }
       else throw e;
     }
-    const base = String(s.jiraUrl || '').trim().replace(/\/+$/, '');
+    const base = jiraBase(s);
     return { key: created.key, id: created.id, url: `${base}/browse/${created.key}` };
   },
   'jira-attach': async p => {
     const s = await settings();
-    const base = String(s.jiraUrl || '').trim().replace(/\/+$/, '');
+    const base = jiraBase(s);
     const fd = new FormData();
     fd.append('file', new Blob([p.content || ''], { type: p.mime || 'text/csv;charset=utf-8' }), p.filename || 'export.csv');
     const h = jiraHeaders(s); delete h['Content-Type']; h['X-Atlassian-Token'] = 'no-check';
@@ -262,30 +303,58 @@ const OPS = {
     }, 30000); } catch (e) { throw new Error(`${e.message}. Проверьте вложения в Jira перед повтором`); }
   },
   'jira-search': async p => {
+    const s = await settings(), base = jiraBase(s);
     const jql = p.jql || `labels = "${p.label}" ORDER BY created DESC`;
-    const r = await jira('GET', `/rest/api/2/search?jql=${encodeURIComponent(jql)}&maxResults=${p.max || 20}&fields=summary,status,assignee,duedate,created`);
-    const s = await settings(); const base = String(s.jiraUrl || '').trim().replace(/\/+$/, '');
+    const params = new URLSearchParams({ jql, maxResults: p.max || 20, fields: 'summary,status,assignee,duedate,created' });
+    const search = path => jira('GET', `/rest/api/2${path}?${params}`, undefined, s);
+    const path = jiraSearchPaths.get(base) || (/\.atlassian\.net$/i.test(new URL(base).hostname) ? '/search/jql' : '/search');
+    let r;
+    try { r = await search(path); }
+    catch (e) {
+      if (path !== '/search' || ![404, 410].includes(e.status)) throw e;
+      r = await search('/search/jql');
+      jiraSearchPaths.set(base, '/search/jql');
+    }
     return (r.issues || []).map(i => ({ key: i.key, url: `${base}/browse/${i.key}`, summary: i.fields.summary, status: i.fields.status?.name, assignee: i.fields.assignee?.displayName || null, due: i.fields.duedate, created: i.fields.created }));
   },
 
   'settings-get': async () => settings(),
-  'settings-set': async p => { const next = { ...(await settings()), ...(p.settings || {}) }; await storeSet({ vr_settings: next }); return next; },
+  'settings-set': async p => updateStored('vr_settings', saved => ({ ...DEFAULT_SETTINGS, ...saved, ...p.settings })),
+  'queue-state': (p, sender) => exactQueue.state(p, sender),
+  'queue-start': (p, sender) => exactQueue.start(p, sender),
   'kev-refresh': async () => { const c = await kevCatalog(true); return { count: c.count, dateReleased: c.dateReleased, error: c.error || null }; },
-  'bdu-import': async p => { const map = p.map || {}; const rows = Object.keys(map).length; await storeSet({ vr_bdu: { ...map, _meta: { ts: Date.now(), rows, source: p.source || '' } } }); return { rows }; },
-  'bdu-info': async () => (await storeGet(['vr_bdu'])).vr_bdu?._meta || null,
+  'kev-lookup': async p => {
+    const cves = normCves(p.cves);
+    if (!cves.length) return { matches: [], checked: 0, error: null };
+    if (!(await settings()).kevEnabled) return { matches: [], checked: 0, error: 'Источник CISA KEV отключён в настройках' };
+    const catalog = await kevCatalog(false);
+    return { matches: cves.filter(cve => catalog.byCve[cve]), checked: catalog.ts ? cves.length : 0, error: catalog.error || null, dateReleased: catalog.dateReleased };
+  },
+  'bdu-import': async p => {
+    const map = p.map || {}, rows = Object.keys(map).length;
+    const meta = { ts: Date.now(), rows, source: p.source || '' };
+    await storeSet({ vr_bdu: { ...map, _meta: meta }, vr_bdu_meta: meta });
+    return { rows };
+  },
+  'bdu-info': async () => (await storeGet(['vr_bdu_meta'])).vr_bdu_meta || (await storeGet(['vr_bdu'])).vr_bdu?._meta || null,
   'github': async p => { const c = normCves([p.cve])[0]; if (!c) throw new Error('Не распознан CVE'); return github(c, await settings()); },
   'log': async () => LOG.slice(),
   // Снимки тяжелых выборок между открытиями области (обновление только по кнопке)
   'cache-get': async p => { const k = 'vr_cache_' + p.key; const r = await storeGet([k]); return r[k] || null; },
   'cache-set': async p => { const k = 'vr_cache_' + p.key; await storeSet({ [k]: { ts: Date.now(), value: p.value } }); return { ok: true }; },
+  'cve-verdicts': async p => {
+    const s = await settings();
+    return Object.fromEntries(Object.entries(p.signals || {}).map(([cve, signals]) => [cve, verdict(signals, s)]));
+  },
   'enrich': async p => {
     const s = await settings();
     const cves = normCves(p.cves).slice(0, 200);
     if (!cves.length) return { cves: [], results: {} };
     const mp = p.mp || {};
-    const [ep, kev, bduStore] = await Promise.all([s.epssEnabled ? epss(cves) : {}, s.kevEnabled ? kevCatalog(false) : { byCve: {} }, storeGet(['vr_bdu'])]);
-    let nv = { data: {}, skipped: 0 };
-    if (s.nvdEnabled && !p.skipNvd) nv = await nvd(cves, s);
+    const [ep, kev, bduStore, nv] = await Promise.all([
+      s.epssEnabled ? epss(cves) : {}, s.kevEnabled ? kevCatalog(false) : { byCve: {} },
+      storeGet(['vr_bdu']), s.nvdEnabled && !p.skipNvd ? nvd(cves, s) : { data: {}, skipped: 0 },
+    ]);
     const bdu = bduStore.vr_bdu || {};
     const results = {};
     cves.forEach(c => { const sig = { epss: ep[c] || null, kev: kev.byCve?.[c] || null, nvd: nv.data[c] || null, bdu: bdu[c] || null, mp: mp[c] || null }; results[c] = { ...sig, verdict: verdict(sig, s) }; });
@@ -293,10 +362,19 @@ const OPS = {
   },
 };
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+if (typeof importScripts === 'function') importScripts('queue-background.js');
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg?.type === 'vr-queue-result') {
+    exactQueue.result(msg, sender).then(result => sendResponse({ ok: true, result })).catch(e => {
+      log('ERROR', `Очередь MP VM: ${e.message}`);
+      sendResponse({ ok: false });
+    });
+    return true;
+  }
   if (!msg || msg.type !== 'ext') return false;
+  if (!Object.hasOwn(OPS, msg.op)) { sendResponse({ ok: false, error: `Неизвестная операция: ${msg.op}` }); return true; }
   const fn = OPS[msg.op];
-  if (!fn) { sendResponse({ ok: false, error: `Неизвестная операция: ${msg.op}` }); return true; }
-  fn(msg.params || {}).then(r => sendResponse({ ok: true, result: r })).catch(e => { log('ERROR', `${msg.op}: ${e.message}`); sendResponse({ ok: false, error: e.message }); });
+  fn(msg.params || {}, sender).then(r => sendResponse({ ok: true, result: r })).catch(e => { log('ERROR', `${msg.op}: ${e.message}`); sendResponse({ ok: false, error: e.message }); });
   return true;
 });

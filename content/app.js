@@ -337,8 +337,9 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
     <div class="pane active" data-t="overview">
       <div class="box">
         <div class="row">
-          <button class="btn acc" id="m-run">Обновить показатели</button>
-          <label title="Исторический срез может загружаться несколько минут"><input type="checkbox" id="m-deep"> История за 30 дней</label>
+          <button class="btn acc" id="m-quick">Обновить активы</button>
+          <button class="btn" id="m-run">Полный пересчёт</button>
+          <label title="Исторический срез добавляется к полному пересчёту"><input type="checkbox" id="m-deep"> История за 30 дней</label>
           <details class="report-options"><summary class="btn">Отчёт для руководства ▾</summary><div class="row">
           <button class="btn" id="m-report" disabled>Отчет для руководства</button>
           <button class="btn" id="m-dl" disabled title="Сохранить отчет файлом .html">Скачать HTML</button>
@@ -347,8 +348,9 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
           </div></details>
           <span class="muted" id="m-info"></span>
         </div>
-        <div class="muted">Срез по всем уязвимостям инфраструктуры: статусы, просрочки по срокам (приказ ФСТЭК 117: критические 1 день, высокие 7), возраст, сигналы эксплуатации, покрытие активов.</div>
-        <div class="err" id="m-err"></div>
+        <div class="muted">«Обновить активы» загружает покрытие и топ-10 узлов. Полный пересчёт дополнительно считает статусы, SLA, возраст и сигналы по всей базе.</div>
+        <div class="err" id="m-err" role="alert"></div>
+        <button type="button" class="btn acc" id="m-reload" hidden>Обновить вкладку</button>
       </div>
       <div id="m-drill"></div>
       <div id="m-out" style="display:flex;flex-direction:column;gap:14px"></div>
@@ -361,7 +363,8 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
         <div class="row">
           <label>Источник <select id="q-scope"><option value="softs">ПО на узлах</option><option value="packages">Пакеты Unix</option><option value="os">Операционные системы</option></select></label>
           <label>CVSS от <input type="number" id="q-min" min="0" max="10" step="0.5" value="0"></label>
-          <label>Групп <input type="number" id="q-limit" min="20" max="2000" value="300"></label>
+          <label>Групп <input type="number" id="q-limit" min="1" max="2000" value="50"></label>
+          <label>Область <select id="q-host-scope"><option value="all">Вся база</option><option value="priority">Быстро · 10 активов</option></select></label>
           <button class="btn acc" id="q-run">Построить очередь</button>
           <label><input type="checkbox" id="q-byprod"> свернуть по продукту</label>
           <label title="Только группы с трендовыми уязвимостями"><input type="checkbox" id="q-f-trend" class="q-filter"> трендовые</label>
@@ -373,6 +376,7 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
           <span class="muted" id="q-info"></span>
         </div>
         <div class="err" id="q-err"></div>
+        <div class="muted" id="q-snapshot" aria-live="polite"></div>
       </div>
       <div class="box" id="q-sum" style="display:none"></div>
       <div class="two" id="q-grid" style="display:none">
@@ -387,6 +391,8 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
         <div class="muted">Открытые уязвимости, у которых в паспорте MaxPatrol указан патч, сгруппированы по патчу. Строка показывает обновление вендора со ссылкой, сколько уязвимостей оно закроет и на какие узлы его ставить. Список отсортирован по числу уязвимостей. Клик по строке загружает узлы, CVE и экземпляры: оттуда можно создать задачу в Jira или проект, сменить статус, выгрузить CSV. Уязвимости, у которых патч есть, но нет названия и ссылки, показаны отдельной строкой без действий.</div>
         <div class="row">
           <button class="btn acc" id="pt-run">Собрать патчи</button>
+          <label>Область <select id="pt-host-scope"><option value="priority">Быстро · 10 активов</option><option value="all">Вся база</option></select></label>
+          <button type="button" class="btn" id="pt-expanded" hidden>Загрузить расширенный список</button>
           <button class="btn" id="pt-csv" disabled>CSV</button>
           <button class="btn" id="pt-pdql" disabled>Скопировать PDQL</button>
           <span class="muted" id="pt-info"></span>
@@ -406,6 +412,7 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
         <div class="muted">Гибридная оценка 0-1000 на узел из четырех компонентов с потолками: <b>экспозиция</b> (объем открытых уязвимостей: critical x40, high x8, medium x1.5, low x0.3, логарифмическая шкала), <b>опасность</b> (максимальный и средний CVSS), <b>угроза</b> (трендовые по экспертизе PT, публичные эксплойты, RCE, CISA KEV), <b>критичность по методике ФСТЭК</b> (оценка худшей уязвимости; коэффициент значимости kK берется из значимости актива в MaxPatrol: высокая 0.4, средняя 0.32, низкая 0.2). Сумма умножается на контекст: значимость актива и устаревший скан. Потолки и множители настраиваются во вкладке «Настройки». Клик по узлу открывает его открытые уязвимости.</div>
         <div class="row">
           <button class="btn acc" id="a-run">Рассчитать</button>
+          <label>Кандидатов <select id="a-depth"><option value="10">10 (быстрый расчёт)</option><option value="50">50</option><option value="1000">1 000</option></select></label>
           <button class="btn" id="a-kev" disabled title="Проверить CVE с эксплойтом по каталогу CISA KEV и уточнить компонент «угроза»">Уточнить по KEV</button>
           <button class="btn" id="a-tags" disabled title="Поставить активам теги auto:risk-critical / high / medium / low по зоне риска">Теги зон риска</button>
 
@@ -423,7 +430,7 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
       <div class="box">
         <h3>Исключения и принятые риски</h3>
         <div class="muted">Реестр исключённых уязвимостей с причиной и комментарием. Отдельно «сомнительные» исключения: трендовые, с эксплойтом, CVSS 9+ или high на важных активах. Их стоит пересмотреть и вернуть в работу.</div>
-        <div class="row"><button class="btn acc" id="x-run">Загрузить реестр</button><button class="btn" id="x-csv" disabled>CSV</button><span class="muted" id="x-info"></span></div>
+        <div class="row"><button class="btn acc" id="x-run">Загрузить реестр</button><button class="btn" id="x-more" hidden>Загрузить до 5 000 строк</button><button class="btn" id="x-csv" disabled>CSV</button><span class="muted" id="x-info"></span></div>
         <div class="err" id="x-err"></div>
       </div>
       <div id="x-out" style="display:flex;flex-direction:column;gap:14px"></div>
@@ -433,7 +440,7 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
       <div class="box">
         <h3>Проекты устранения</h3>
         <div class="muted">Прогресс считается по факту сканирования, а не по отчету исполнителя. Проект = метка на экземплярах уязвимостей: <b>jira:KEY</b> ставится при создании задачи из очереди или карточки актива, <b>proj:название</b> можно ставить вручную в MaxPatrol. Прогресс = устранено + исключено / всего с меткой. Клик по строке показывает уязвимости и узлы проекта. Создать проект можно из деталей группы в очереди или из любой выборки (кнопка «В проект»).</div>
-        <div class="row"><button class="btn acc" id="p-run">Обновить</button><label>Префикс метки <input type="text" id="p-prefix" placeholder="jira: или proj:" style="width:140px"></label><span class="muted" id="p-info"></span></div>
+        <div class="row"><button class="btn acc" id="p-run">Обновить</button><button class="btn" id="p-more" hidden>Загрузить до 2 000 проектов</button><label>Префикс метки <input type="text" id="p-prefix" placeholder="jira: или proj:" style="width:140px"></label><span class="muted" id="p-info"></span></div>
         <div class="err" id="p-err"></div>
       </div>
       <div id="p-drill"></div>
@@ -448,6 +455,7 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
           <button class="btn acc" id="w-images">Образы: сводка</button>
           <button class="btn" id="w-imgq">Образы: очередь по пакетам</button>
           <button class="btn" id="w-web">Веб-сайты</button>
+          <button class="btn" id="w-more" hidden>Расширить выборку</button>
           <label>CVSS от <input type="number" id="w-min" min="0" max="10" step="0.5" value="0"></label>
           <button class="btn" id="w-csv" disabled>CSV</button>
           <span class="muted" id="w-info"></span>
@@ -469,6 +477,7 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
         <div class="row">
           <button class="btn acc" id="i-apply">Применить отмеченные</button>
           <button class="btn" id="i-cover">Покрытие тегами</button>
+          <button class="btn" id="i-more" hidden>Покрытие до 500 тегов</button>
           <button class="btn" id="i-tags">Список тегов</button>
           <button class="btn" id="i-remove" style="color:var(--kbq-foreground-error,#d23c3c)">Удалить все auto:*</button>
           <span class="muted" id="i-info"></span>
@@ -508,7 +517,8 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
         <h3>Отчёт по учётным записям (ФСТЭК, показатели K21 и K23)</h3>
         <div class="muted">Собирает подобранные при проверке учётные записи по всем сервисам и строит отчёт: K21 — пароли, не соответствующие требованиям, K23 — пароли по умолчанию. Отчёт в HTML, PDF и CSV. Пароли по умолчанию скрыты.</div>
         <div class="row">
-          <button class="btn acc" id="xp-cred-run">Собрать учётные записи</button>
+          <button class="btn acc" id="xp-cred-run">Показать до 50 учётных записей</button>
+          <button class="btn" id="xp-cred-full">Собрать полный отчёт</button>
           <label title="Показать пароли открытым текстом в отчёте"><input type="checkbox" id="xp-cred-show"> показывать пароли</label>
           <span class="muted" id="xp-cred-info" role="status"></span>
         </div>
@@ -531,6 +541,7 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
         <div class="row">
           <label><input type="checkbox" id="xp-scan-fqdn" checked> приоритет FQDN над IP</label>
           <button class="btn" id="xp-scan-preview">Показать цели</button>
+          <button class="btn" id="xp-scan-full" hidden>Подготовить полный список</button>
           <span class="muted" id="xp-scan-info" role="status"></span>
         </div>
         <div class="row">
@@ -563,7 +574,7 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
         <div class="muted">Поля объектной модели MaxPatrol с готовым путём для PDQL: помогает найти, где лежат собранные данные, даже если их нет в карточке. Источник — метаданные модели.</div>
         <div class="row">
           <label>Корень <select id="xp-model-root"><option value="Core.Host">Хост (Core.Host)</option></select></label>
-          <label>Глубина <select id="xp-model-depth"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select></label>
+          <label>Глубина <select id="xp-model-depth"><option value="1" selected>1</option><option value="2">2</option><option value="3">3</option></select></label>
           <button class="btn acc" id="xp-model-load">Построить</button>
           <span class="muted" id="xp-model-info" role="status"></span>
         </div>
@@ -578,11 +589,18 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
           <h3>Внешние источники</h3>
           <label class="chk"><input type="checkbox" id="s-epss"> EPSS (api.first.org)</label>
           <label class="chk"><input type="checkbox" id="s-kev"> CISA KEV (каталог кэшируется на сутки)</label>
-          <label class="chk"><input type="checkbox" id="s-nvd"> NVD (CVSS 4.0, SSVC; без ключа 5 CVE за запрос)</label>
+          <label class="chk"><input type="checkbox" id="s-nvd"> NVD (CVSS 4.0, SSVC)</label>
           <div class="field"><span>NVD API key (необязательно)</span><input type="password" autocomplete="off" id="s-nvdkey" placeholder="uuid"></div>
           <label class="chk"><input type="checkbox" id="s-gh"> GitHub PoC (кнопка в карточке CVE)</label>
           <div class="field"><span>GitHub token (необязательно)</span><input type="password" autocomplete="off" id="s-ghtoken" placeholder="ghp_..."></div>
           <div class="row"><button class="btn" id="s-kevref">Обновить KEV сейчас</button><span class="muted" id="s-kevinfo"></span></div>
+          <h3>Фоновое обновление очереди</h3>
+          <label class="chk"><input type="checkbox" id="s-queue-auto" checked> Обновлять точный топ-50 по всей базе</label>
+          <div class="row">
+            <label>Начало тихого окна <input type="time" id="s-queue-start" value="02:00"></label>
+            <label>Конец тихого окна <input type="time" id="s-queue-end" value="04:00"></label>
+          </div>
+          <div class="muted">Местное время браузера. Один фоновый запуск за окно при запущенном Chrome.</div>
           <h3>Интерфейс MaxPatrol</h3>
           <label class="chk"><input type="checkbox" id="s-sametab"> переходы с дашборда открывать в текущей вкладке (Ctrl/Cmd+клик: в новой)</label>
           <div class="muted">Блок «Внешний контекст» в карточке уязвимости и кнопка «Выгрузить уязвимости в CSV» в карточке актива включены всегда.</div>
@@ -809,36 +827,80 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
   // Панель выборки (drill-down): таблица уязвимостей по PDQL с фильтром, CSV, ссылками и созданием проекта
   async function showDrill(container, title, pdql, opts = {}) {
     if (!pdql) return;
+    const limit = opts.limit || 50;
     const selection = { element: container, tab: container.closest('.pane')?.dataset.t, title, data: { loading: true, pdql } };
     state.drills[container.id] = selection;
-    const clear = () => { if (state.drills[container.id] === selection) delete state.drills[container.id]; container.innerHTML = ''; };
-    container.innerHTML = `<div class="box drill"><h3>${esc(title)}<button aria-label="Закрыть выборку" class="x" title="Закрыть">×</button></h3><div class="muted"><span class="spin"></span>Получаем выборку. На большой базе запрос может занять до 5 минут.</div></div>`;
+    const active = () => state.drills[container.id] === selection && container.isConnected;
+    const clear = () => { if (active()) { delete state.drills[container.id]; container.innerHTML = ''; } };
+    const heading = `<h3>${esc(title)}<button aria-label="Закрыть выборку" class="x" title="Закрыть">×</button></h3>`;
+    container.innerHTML = `<div class="box drill">${heading}<div class="muted"><span class="spin"></span>Загружаем до ${fmt(limit)} строк</div></div>`;
     container.querySelector('.x').addEventListener('click', clear);
-    try {
-      const d = await VR.drill({ pdql, limit: opts.limit || 500, fresh: !!opts.fresh });
-      if (state.drills[container.id] !== selection || !container.isConnected) return;
+    const render = d => {
+      const previousTable = container.querySelector('table');
+      const search = container.querySelector('.tfilter input')?.value || '';
       selection.data = d;
       const items = d.items;
       const hasHost = items.some(i => i.host);
       const rows = items.map(i => `<tr><td>${plink(i.vulnId, i.CVE || i.Name || '')}</td><td class="ell" title="${esc(i.Name || '')}">${esc(i.Name || '')}</td>${hasHost ? `<td class="ell">${alink(i.hostId, i.host)}</td>` : ''}<td class="n">${esc(i.Score ?? '')}</td><td>${esc(SEV_RU[String(i.Sev || '').toLowerCase()] || i.Sev || '')}</td><td>${esc(ST_RU[i.St] || i.St || '')}</td><td class="n">${esc(VR.fmtDate(i.Found))}</td><td>${VR.bool(i.T) ? '<span class="badge tag kev sm">Трендовая</span>' : ''}${VR.bool(i.E) ? '<span class="ttag">Есть эксплойт</span>' : ''}</td></tr>`).join('');
-      container.innerHTML = `<div class="box drill"><h3>${esc(title)}<button aria-label="Закрыть выборку" class="x" title="Закрыть">×</button></h3>
-        <div class="muted">${fmt(items.length)} экземпляров${d.truncated ? ' (показаны первые ' + fmt(opts.limit || 500) + ', полный список в MaxPatrol по кнопке)' : ''}.${d.cached ? ' Сохранённая выборка, получена менее минуты назад.' : ''}</div>
-        <button class="btn" data-a="refresh">Обновить выборку</button>
-        <div class="row"><a class="btn" href="${esc(mpListUrl(pdql))}" style="text-decoration:none">Открыть в MaxPatrol</a><button class="btn" data-a="csv">CSV</button><button class="btn" data-a="pdql">Скопировать PDQL</button><button class="btn" data-a="proj">В проект (метка proj:)</button><span class="muted" role="status" data-role="st"></span></div>
+      const ids = [...new Set(items.map(i => i.Id).filter(Boolean))];
+      container.innerHTML = `<div class="box drill">${heading}
+        <div class="muted">Загружено ${fmt(items.length)} строк. Поиск, CSV и метки работают с загруженными строками.${d.cached ? ' Сохранённая выборка, получена менее минуты назад.' : ''}</div>
+        <div class="row"><button class="btn" data-a="refresh">Обновить выборку</button>${d.truncated ? `<button class="btn" data-a="more">Ещё ${fmt(limit)}</button>` : ''}</div>
+        <div class="row"><a class="btn" href="${esc(mpListUrl(pdql))}" style="text-decoration:none">Открыть в MaxPatrol</a><button class="btn" data-a="csv">CSV</button><button class="btn" data-a="pdql">Скопировать PDQL</button><button class="btn" data-a="proj"${ids.length ? '' : ' disabled'}>В проект (метка proj:)</button><span class="muted" role="status" data-role="st"></span></div>
         ${tfilter('фильтр: CVE, узел, статус, уровень')}<div class="scroll" style="max-height:480px"><table><tr><th>CVE</th><th>уязвимость</th>${hasHost ? '<th>узел</th>' : ''}<th>CVSS</th><th>уровень</th><th>статус</th><th>обнаружена</th><th>сигналы</th></tr>${rows || '<tr><td colspan=8 class="muted">пусто</td></tr>'}</table></div></div>`;
       container.querySelector('.x').addEventListener('click', clear);
       container.querySelector('[data-a=refresh]').addEventListener('click', () => showDrill(container, title, pdql, { ...opts, fresh: true }));
       bindFilters(container);
-      container.querySelector('[data-a=csv]').addEventListener('click', () => download(`selection_${today()}.csv`, csv(items, [['CVE', 'CVE'], ['Уязвимость', 'Name'], ['Узел', 'host'], ['ID узла', 'hostId'], ['CVSS', 'Score'], ['Уровень', 'Sev'], ['Статус', 'St'], ['Обнаружена', 'Found'], ['Трендовая', i => VR.bool(i.T) ? 'да' : ''], ['Эксплойт', i => VR.bool(i.E) ? 'да' : ''], ['ID экземпляра', 'Id']]), 'text/csv;charset=utf-8'));
-      container.querySelector('[data-a=pdql]').addEventListener('click', () => { navigator.clipboard.writeText(pdql).catch(() => {}); container.querySelector('[data-role=st]').textContent = 'PDQL скопирован'; });
-      container.querySelector('[data-a=proj]').addEventListener('click', async () => {
-        const ids = items.map(i => i.Id).filter(Boolean); if (!ids.length) return;
-        const name = prompt(`Название проекта (метка proj:название) для ${ids.length} экземпляров:`); if (!name) return;
-        const st = container.querySelector('[data-role=st]'); st.innerHTML = '<span class="spin"></span>ставим метку';
-        try { await VR.tagInstances(ids, 'proj:' + name.trim()); st.textContent = `метка proj:${name.trim()} поставлена на ${fmt(ids.length)} экз. Прогресс во вкладке «Проекты».`; } catch (e) { st.textContent = 'ошибка: ' + e.message; }
+      const input = container.querySelector('.tfilter input');
+      const table = container.querySelector('table');
+      input.value = search;
+      if (previousTable?.rows[0].cells.length === table.rows[0].cells.length) table.__vf = tableState(previousTable);
+      tableState(table).q = search.trim().toLowerCase();
+      if (previousTable) applyTable(table, true);
+      const status = container.querySelector('[data-role=st]');
+      const more = container.querySelector('[data-a=more]');
+      const project = container.querySelector('[data-a=proj]');
+      more?.addEventListener('click', async () => {
+        more.disabled = true;
+        project.disabled = true;
+        status.textContent = 'Загружаем следующую страницу…';
+        try {
+          const next = await VR.drill({ pdql, limit, offset: items.length });
+          if (!active()) return;
+          closePop();
+          render({ ...next, items: [...items, ...next.items], offset: 0, cached: false });
+          (container.querySelector('[data-a=more]') || container.querySelector('[data-a=refresh]'))?.focus({ preventScroll: true });
+        } catch (e) {
+          if (active()) status.textContent = e.message;
+        } finally { more.disabled = false; project.disabled = !ids.length; }
       });
+      container.querySelector('[data-a=csv]').addEventListener('click', () => download(`selection_${today()}.csv`, csv(items, [['CVE', 'CVE'], ['Уязвимость', 'Name'], ['Узел', 'host'], ['ID узла', 'hostId'], ['CVSS', 'Score'], ['Уровень', 'Sev'], ['Статус', 'St'], ['Обнаружена', 'Found'], ['Трендовая', i => VR.bool(i.T) ? 'да' : ''], ['Эксплойт', i => VR.bool(i.E) ? 'да' : ''], ['ID экземпляра', 'Id']]), 'text/csv;charset=utf-8'));
+      container.querySelector('[data-a=pdql]').addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(pdql); status.textContent = 'PDQL скопирован'; }
+        catch (e) { status.textContent = e.message; }
+      });
+      project.addEventListener('click', async () => {
+        const name = prompt(`Название проекта (метка proj:название) для ${fmt(ids.length)} загруженных экземпляров:`)?.trim();
+        if (!ids.length || !name) return;
+        project.disabled = true;
+        if (more) more.disabled = true;
+        status.textContent = 'Ставим метку…';
+        try { await VR.tagInstances(ids, 'proj:' + name); status.textContent = `Метка proj:${name} поставлена на ${fmt(ids.length)} экземпляров`; }
+        catch (e) { status.textContent = e.message; }
+        finally { project.disabled = false; if (more) more.disabled = false; }
+      });
+    };
+    try {
+      const d = await VR.drill({ pdql, limit, fresh: !!opts.fresh });
+      if (!active()) return;
+      render(d);
       container.scrollIntoView({ block: 'nearest' });
-    } catch (e) { if (state.drills[container.id] !== selection || !container.isConnected) return; selection.data = { error: e.message, pdql }; container.innerHTML = `<div class="box drill"><h3>${esc(title)}<button aria-label="Закрыть выборку" class="x">×</button></h3><div class="err">${esc(e.message)}</div></div>`; container.querySelector('.x').addEventListener('click', clear); }
+    } catch (e) {
+      if (!active()) return;
+      selection.data = { error: e.message, pdql };
+      container.innerHTML = `<div class="box drill">${heading}<div class="err">${esc(e.message)}</div></div>`;
+      container.querySelector('.x').addEventListener('click', clear);
+    }
   }
 
   function renderCve(cve, r) {
@@ -865,44 +927,73 @@ td a.lnk { white-space: nowrap; } a.lnk { color: var(--vr-accent); }
   }
 
   // ── Рендер: метрики ───────────────────────────────────────────────────────
-  function renderMetrics(m) {
+  const metricLoading = label => `<div class="muted" role="status"><span class="spin" aria-hidden="true"></span>${label}</div>`;
+  const metricError = (label, error) => `<div class="err" role="alert">${label}. ${esc(error)}</div>`;
+  const metricSectionState = (value, label) => value?.error ? metricError('Запрос завершился ошибкой', value.error) : metricLoading(label);
+
+  function renderMetricKpis(m) {
     const c = VR.computeMetrics(m);
-    const kpi = (v, l, cls, drill) => `<button type="button" class="kpi ${cls || ''}${drill ? ' click' : ''}"${drill ? ` data-drill="${esc(drill)}" title="Показать выборку"` : ''}><span class="v">${v}</span><span class="l">${l}</span></button>`;
-    const sevRows = ['critical', 'high', 'medium', 'low'].map(s => { const b = c.bySev[s] || { open: 0, over: 0, soon: 0, ok: 0 }; const w = v => b.open ? Math.round(v / b.open * 100) : 0; return `<tr><td>${SEV_RU[s]}</td><td class="n" data-v="${b.open}"><a class="lnk" href="#" data-drill="sev:${s}">${fmt(b.open)}</a></td><td class="n" data-v="${b.ok || 0}">${cnt(b.ok || 0, 'green')}</td><td class="n" data-v="${b.soon || 0}">${cnt(b.soon || 0, b.soon ? 'yellow' : 'grey')}</td><td class="n" data-v="${b.over}"><a class="lnk" href="#" data-drill="sevOverdue:${s}">${cnt(b.over, b.over ? 'red' : 'grey')}</a></td><td style="min-width:80px" title="просрочено ${pct(b.over, b.open)}%"><div class="slabar"><i class="ok" style="width:${w(b.ok || 0)}%"></i><i class="soon" style="width:${w(b.soon || 0)}%"></i><i class="over" style="width:${w(b.over)}%"></i></div></td></tr>`; }).join('');
-    const ageRows = Object.entries(c.age).map(([k, v]) => `<tr><td><a class="lnk" href="#" data-drill="age:${esc(k)}">${k} дн</a></td><td class="n">${fmt(v)}</td><td class="n">${pct(v, c.open)}%</td></tr>`).join('');
-    const impRu = { H: 'высокая', M: 'средняя', L: 'низкая', ND: 'не задана' };
-    const hostRows = (Array.isArray(m.topHosts) ? m.topHosts : []).map(r => `<tr><td class="ell">${alink(r.HostId, r['@Host'])}</td><td>${esc(r.OS)}</td><td>${esc(impRu[r.Imp] || r.Imp || '')}</td><td class="n">${esc(r.CV)}</td><td><a class="lnk" href="#" data-drill="asset:${esc(r.HostId || '')}" title="Открытые уязвимости узла">уязвимости</a></td></tr>`).join('');
-    const trendRows = (Array.isArray(m.trendTop) ? m.trendTop : []).map(r => `<tr><td><a class="lnk" href="#" data-passport="${esc(r.CVE)}" title="Открыть паспорт уязвимости">${esc(r.CVE)}</a></td><td class="n">${esc(r.Score)}</td><td class="n"><a class="lnk" href="#" data-drill="cve:${esc(r.CVE)}" title="Экземпляры на узлах">${fmt(r.Hosts)}</a></td><td class="n">${fmt(r.N)}</td><td>${r.kev ? kevBadge(r.CVE) : ''}${r.epss != null ? 'EPSS ' + (r.epss * 100).toFixed(0) + '%' : ''}</td></tr>`).join('');
-    let past = '';
-    if (m.past30 && !m.past30.error) {
-      const p = {}; m.past30.forEach(r => { p[String(r.Sev).toLowerCase()] = VR.num(r.N) || 0; });
-      past = `<div class="box"><h3>Динамика за 30 дней (открытые)</h3><table><tr><th>severity</th><th>30 дн назад</th><th>сейчас</th><th>изм.</th></tr>${['critical', 'high', 'medium', 'low'].map(s => { const a = p[s] || 0, b = (c.bySev[s] || {}).open || 0; return `<tr><td>${s}</td><td class="n">${fmt(a)}</td><td class="n">${fmt(b)}</td><td class="n">${b - a >= 0 ? '+' : ''}${fmt(b - a)}</td></tr>`; }).join('')}</table></div>`;
-    } else if (m.past30?.error) past = `<div class="err">История: ${esc(m.past30.error)}</div>`;
-    return `
-<div class="box metrics-panel"><h3>Ключевые показатели</h3><div class="kpis hero">
-  ${kpi(fmt(c.open), 'открытых уязвимостей', '', 'open')}
-  ${kpi(fmt(c.overdue), 'просрочено по SLA (' + pct(c.overdue, c.open) + '%)', c.overdue ? 'bad' : 'ok', 'overdue')}
-  ${kpi(fmt(c.soon), 'истекает (прошло 80% срока)', c.soon ? 'warn' : 'ok', 'soon')}
-  ${kpi(fmt(c.trend), 'трендовых открыто', c.trend ? 'bad' : 'ok', 'trend')}
+    const hasStatuses = Array.isArray(m.statuses), hasSla = Array.isArray(m.slaRows), hasSignals = Array.isArray(m.signals), hasAssets = Array.isArray(m.assets);
+    const kpi = (ready, v, l, cls, drill) => `<button type="button" class="kpi${ready ? ' click ' + cls : ''}"${ready ? ` data-drill="${drill}" title="Показать выборку"` : ' disabled'}><span class="v">${ready ? v : '—'}</span><span class="l">${l}</span></button>`;
+    const problems = [['Статусы уязвимостей', m.statuses], ['Сигналы уязвимостей', m.signals], ['Покрытие активов', m.assets]];
+    const errors = problems.filter(([, value]) => value?.error).map(([label, value]) => metricError(label, value.error)).join('');
+    return `<h3>Ключевые показатели</h3><div class="kpis hero">
+  ${kpi(hasStatuses, fmt(c.open), 'открытых уязвимостей', '', 'open')}
+  ${kpi(hasSla, fmt(c.overdue), 'просрочено по SLA' + (hasStatuses && hasSla ? ` (${pct(c.overdue, c.open)}%)` : ''), c.overdue ? 'bad' : 'ok', 'overdue')}
+  ${kpi(hasSla, fmt(c.soon), 'истекает (прошло 80% срока)', c.soon ? 'warn' : 'ok', 'soon')}
+  ${kpi(hasSignals, fmt(c.trend), 'трендовых открыто', c.trend ? 'bad' : 'ok', 'trend')}
 </div><div class="kpis secondary">
-  ${kpi(fmt(c.critOver) + ' / ' + fmt(c.critOpen), 'Критические: просрочено / открыто', c.critOver ? 'bad' : 'ok', 'sevOverdue:critical')}
-  ${kpi(fmt(c.highOver) + ' / ' + fmt(c.highOpen), 'Высокие: просрочено / открыто', c.highOver ? 'bad' : 'ok', 'sevOverdue:high')}
-  ${kpi(fmt(c.expl), 'с публичным эксплойтом', 'warn', 'exploit')}
-  ${kpi(fmt(c.new30), 'новых за 30 дней (' + fmt(c.new7) + ' за 7)', '', 'new30')}
-  ${kpi(fmt(c.fixed), 'устранено всего, ' + fmt(c.excluded) + ' исключено', 'ok', 'status:fixed')}
-  ${kpi(fmt(c.st.new || 0), 'в статусе Новая (' + pct(c.st.new || 0, c.open) + '% открытых)', pct(c.st.new || 0, c.open) > 50 ? 'bad' : 'warn', 'status:new')}
-  ${kpi(fmt(c.noImp) + ' / ' + fmt(c.assets), 'активов без значимости', c.noImp ? 'warn' : 'ok', 'noImportance')}
-  ${kpi(fmt(c.stale + c.obsolete), 'активов с устаревшим сканом', c.stale + c.obsolete ? 'warn' : 'ok', 'staleScan')}
-</div><div class="muted metrics-note">Сроки: critical ${m.sla.crit} дн, high ${m.sla.high}, medium ${m.sla.med}, low ${m.sla.low}. Снимок ${esc(VR.fmtDateTime(m.generatedAt))}. Клик по показателю открывает выборку: таблица, CSV, PDQL, переход в MaxPatrol.</div></div>
-<div class="two">
-  <div class="box"><h3>Соблюдение сроков по уровню опасности</h3><table><tr><th>уровень</th><th class="n">открыто</th><th class="n">в срок</th><th class="n">истекает</th><th class="n">просрочено</th><th data-nosort>Шкала</th></tr>${sevRows}</table><div class="muted">В срок · Истекает (80% срока) · Просрочено. Выберите число, чтобы открыть уязвимости.</div></div>
-  <div class="box"><h3>Возраст открытых</h3><table><tr><th>возраст</th><th>штук</th><th>доля</th></tr>${ageRows}</table></div>
-</div>
-${past}
-<div class="two">
-  <div class="box"><h3>Трендовые уязвимости с наибольшим охватом</h3>${tfilter('фильтр по CVE')}<table><tr><th>CVE (паспорт)</th><th>CVSS</th><th>узлов</th><th>экземпляров</th><th>внешние сигналы</th></tr>${trendRows || '<tr><td colspan=5 class="muted">нет</td></tr>'}</table></div>
-  <div class="box"><h3>Топ-10 узлов по интегральной уязвимости</h3><table><tr><th>узел (карточка)</th><th>ОС</th><th>значимость</th><th>оценка</th><th></th></tr>${hostRows}</table></div>
-</div>`;
+  ${kpi(hasSla, fmt(c.critOver) + ' / ' + fmt(c.critOpen), 'Критические: просрочено / открыто', c.critOver ? 'bad' : 'ok', 'sevOverdue:critical')}
+  ${kpi(hasSla, fmt(c.highOver) + ' / ' + fmt(c.highOpen), 'Высокие: просрочено / открыто', c.highOver ? 'bad' : 'ok', 'sevOverdue:high')}
+  ${kpi(hasSignals, fmt(c.expl), 'с публичным эксплойтом', 'warn', 'exploit')}
+  ${kpi(hasSla, fmt(c.age['0-7'] + c.age['8-30']), 'новых за 30 дней' + (hasSla ? ` (${fmt(c.age['0-7'])} за 7)` : ''), '', 'new30')}
+  ${kpi(hasStatuses, fmt(c.st.fixed || 0), 'устранено всего' + (hasStatuses ? `, ${fmt(c.st.excluded || 0)} исключено` : ''), 'ok', 'status:fixed')}
+  ${kpi(hasStatuses, fmt(c.st.new || 0), 'в статусе Новая' + (hasStatuses ? ` (${pct(c.st.new || 0, c.open)}% открытых)` : ''), pct(c.st.new || 0, c.open) > 50 ? 'bad' : 'warn', 'status:new')}
+  ${kpi(hasAssets, fmt(c.noImp) + ' / ' + fmt(c.assets), 'активов без значимости', c.noImp ? 'warn' : 'ok', 'noImportance')}
+  ${kpi(hasAssets, fmt(c.stale + c.obsolete), 'активов с устаревшим сканом', c.stale + c.obsolete ? 'warn' : 'ok', 'staleScan')}
+</div>${errors}<div class="muted metrics-note">Сроки: critical ${m.sla.crit} дн, high ${m.sla.high}, medium ${m.sla.med}, low ${m.sla.low}. Снимок ${esc(VR.fmtDateTime(m.generatedAt))}. Клик по показателю открывает выборку: таблица, CSV, PDQL, переход в MaxPatrol.</div>`;
+  }
+
+  function renderMetricSla(m) {
+    if (m.quick) return '<div class="box"><h3>Соблюдение сроков по уровню опасности</h3><div class="muted">Считается при полном пересчёте</div></div>';
+    if (!Array.isArray(m.slaRows)) return `<div class="box"><h3>Соблюдение сроков по уровню опасности</h3>${metricSectionState(m.slaRows, 'Загружаем данные по срокам')}</div>`;
+    const c = VR.computeMetrics(m);
+    const sevRows = ['critical', 'high', 'medium', 'low'].map(s => { const b = c.bySev[s] || { open: 0, over: 0, soon: 0, ok: 0 }; const w = v => b.open ? Math.round(v / b.open * 100) : 0; return `<tr><td>${SEV_RU[s]}</td><td class="n" data-v="${b.open}"><a class="lnk" href="#" data-drill="sev:${s}">${fmt(b.open)}</a></td><td class="n" data-v="${b.ok || 0}">${cnt(b.ok || 0, 'green')}</td><td class="n" data-v="${b.soon || 0}">${cnt(b.soon || 0, b.soon ? 'yellow' : 'grey')}</td><td class="n" data-v="${b.over}"><a class="lnk" href="#" data-drill="sevOverdue:${s}">${cnt(b.over, b.over ? 'red' : 'grey')}</a></td><td style="min-width:80px" title="просрочено ${pct(b.over, b.open)}%"><div class="slabar"><i class="ok" style="width:${w(b.ok || 0)}%"></i><i class="soon" style="width:${w(b.soon || 0)}%"></i><i class="over" style="width:${w(b.over)}%"></i></div></td></tr>`; }).join('');
+    const ageRows = Object.entries(c.age).map(([k, v]) => `<tr><td><a class="lnk" href="#" data-drill="age:${esc(k)}">${k} дн</a></td><td class="n">${fmt(v)}</td><td class="n" data-metric-age="${k}">${Array.isArray(m.statuses) ? pct(v, c.open) + '%' : '—'}</td></tr>`).join('');
+    return `<div class="box"><h3>Соблюдение сроков по уровню опасности</h3><table><tr><th>уровень</th><th class="n">открыто</th><th class="n">в срок</th><th class="n">истекает</th><th class="n">просрочено</th><th data-nosort>Шкала</th></tr>${sevRows}</table><div class="muted">В срок · Истекает (80% срока) · Просрочено. Выберите число, чтобы открыть уязвимости.</div></div>
+  <div class="box"><h3>Возраст открытых</h3><table><tr><th>возраст</th><th>штук</th><th>доля</th></tr>${ageRows}</table></div>`;
+  }
+
+  function renderMetricHosts(rows) {
+    const heading = '<h3>Топ-10 узлов по интегральной уязвимости</h3>';
+    if (!Array.isArray(rows)) return heading + metricSectionState(rows, 'Загружаем данные по узлам');
+    const impRu = { H: 'высокая', M: 'средняя', L: 'низкая', ND: 'не задана' };
+    const hostRows = rows.map(r => `<tr><td class="ell">${alink(r.HostId, r['@Host'])}</td><td>${esc(r.OS)}</td><td>${esc(impRu[r.Imp] || r.Imp || '')}</td><td class="n">${esc(r.CV)}</td><td><a class="lnk" href="#" data-drill="asset:${esc(r.HostId || '')}" title="Открытые уязвимости узла">уязвимости</a></td></tr>`).join('');
+    return heading + `<table><tr><th>узел (карточка)</th><th>ОС</th><th>значимость</th><th>оценка</th><th></th></tr>${hostRows}</table>`;
+  }
+
+  const metricTrendSignal = r => `${r.kev ? kevBadge(r.CVE) : ''}${r.epss != null ? 'EPSS ' + (r.epss * 100).toFixed(0) + '%' : ''}`;
+
+  function renderMetricTrends(rows, enriching = false) {
+    const heading = '<h3>Трендовые уязвимости с наибольшим охватом</h3>';
+    if (!Array.isArray(rows)) return heading + metricSectionState(rows, 'Загружаем трендовые уязвимости');
+    const trendRows = rows.map(r => `<tr><td><a class="lnk" href="#" data-passport="${esc(r.CVE)}" title="Открыть паспорт уязвимости">${esc(r.CVE)}</a></td><td class="n">${esc(r.Score)}</td><td class="n"><a class="lnk" href="#" data-drill="cve:${esc(r.CVE)}" title="Экземпляры на узлах">${fmt(r.Hosts)}</a></td><td class="n">${fmt(r.N)}</td><td data-metric-cve="${esc(r.CVE)}">${metricTrendSignal(r)}</td></tr>`).join('');
+    const loading = enriching && rows.length ? `<div id="m-trend-loading">${metricLoading('Загружаем EPSS и CISA KEV')}</div>` : '';
+    return heading + loading + tfilter('фильтр по CVE') + `<table><tr><th>CVE (паспорт)</th><th>CVSS</th><th>узлов</th><th>экземпляров</th><th>внешние сигналы</th></tr>${trendRows || '<tr><td colspan=5 class="muted">нет</td></tr>'}</table>`;
+  }
+
+  function renderMetricHistory(m) {
+    if (!Array.isArray(m.past30)) return metricSectionState(m.past30, 'Загружаем показатели за 30 дней');
+    const c = VR.computeMetrics(m), hasSla = Array.isArray(m.slaRows);
+    const past = Object.fromEntries(m.past30.map(r => [String(r.Sev).toLowerCase(), VR.num(r.N) || 0]));
+    return `<h3>Динамика за 30 дней (открытые)</h3><table><tr><th>severity</th><th>30 дн назад</th><th>сейчас</th><th>изм.</th></tr>${['critical', 'high', 'medium', 'low'].map(s => { const a = past[s] || 0, b = c.bySev[s]?.open || 0; return `<tr><td>${s}</td><td class="n">${fmt(a)}</td><td class="n">${hasSla ? fmt(b) : '—'}</td><td class="n">${hasSla ? (b - a >= 0 ? '+' : '') + fmt(b - a) : '—'}</td></tr>`; }).join('')}</table>`;
+  }
+
+  function renderMetrics(m, deep = !!m.past30) {
+    return `<div class="box metrics-panel" id="m-kpis">${renderMetricKpis(m)}</div>
+<div class="two" id="m-sla">${renderMetricSla(m)}</div>
+${deep ? `<div class="box" id="m-history">${renderMetricHistory(m)}</div>` : ''}
+<div class="two"><div class="box" id="m-trend">${m.quick ? '<h3>Трендовые уязвимости</h3><div class="muted">Считаются при полном пересчёте</div>' : renderMetricTrends(m.trendTop)}</div><div class="box" id="m-hosts">${renderMetricHosts(m.topHosts)}</div></div>`;
   }
 
   function reportHtml(m, host) {
@@ -974,9 +1065,11 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
   const snapNote = ts => `снимок от ${VR.fmtDateTime(ts)}, обновление по кнопке`;
 
   // ── Рабочая область ───────────────────────────────────────────────────────
-  let host = null, sh = null, opened = false;
-  let restoreSnapshots = async () => {}, updateReportButtons = () => {}; // назначаются в bind()
-  const state = { metrics: null, queue: null, detail: null, enrich: null, metricsLoaded: false, drills: {} };
+  let host = null, sh = null, opened = false, openedUrl = '';
+  let restoreSnapshot = () => {}, updateReportButtons = () => {}; // назначаются в bind()
+  const snapshotLoads = new Map();
+  const skipSnapshotRestore = tab => snapshotLoads.set(tab, null);
+  const state = { metrics: null, queue: null, detail: null, enrich: null, drills: {} };
 
   function $(id) { return sh.getElementById(id); }
 
@@ -1017,22 +1110,14 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
 
   function open() {
     mountRoot(); positionRoot();
-    host.style.display = ''; opened = true;
+    host.style.display = ''; opened = true; openedUrl = location.href;
     navItems().forEach(el => { const was = ACTIVE_CLASSES.find(c => el.classList.contains(c)); if (was) { el.dataset.vrWasSelected = was; el.classList.remove(...ACTIVE_CLASSES); } });
     const mi = menuItem(); if (mi) mi.classList.add(VR.isLegacyUi() ? 'mc-active' : 'kbq-active');
+    if (VR.contextUnavailable()) { showMetricsContextError(); return; }
     const c = VR.config(); $('sub').textContent = 'MaxPatrol VM'; $('sub').title = c.host || location.hostname;
     VR.product().then(p => { $('sub').textContent = `MaxPatrol VM ${p.version}`; $('sub').title = `${c.host || location.hostname}, версия ${p.version || '?'}`; applyFeatures(); }).catch(e => { $('sub').textContent = 'нет подключения'; $('sub').title = e.message; applyFeatures(); });
     VR.ensureDefaultQuery();
-    if (!state.metricsLoaded) {
-      state.metricsLoaded = true;
-      // Не нагружаем систему при каждом открытии: показываем последний снимок, обновление по кнопке
-      snapLoad('metrics').then(c => {
-        if (c) { state.metrics = c.value; $('m-out').innerHTML = renderMetrics(state.metrics); bindFilters($('m-out')); ['m-report', 'm-dl', 'm-print', 'm-json'].forEach(id => { $(id).disabled = false; }); $('m-info').textContent = snapNote(c.ts); }
-        else $('m-info').textContent = 'снимка за сутки нет: нажмите «Обновить показатели»';
-        updateReportButtons();
-      });
-      restoreSnapshots();
-    }
+    restoreSnapshot();
   }
   function close() {
     if (!host || !opened) return;
@@ -1130,14 +1215,15 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
     const it = path.find(n => n && n.classList && (n.classList.contains('kbq-navbar-item') || n.classList.contains('mc-navbar-item'))) || (e.target.closest && e.target.closest('.kbq-navbar-item'));
     if (it && it.id !== 'vr-menu-item') close();
   }, true);
-  window.addEventListener('popstate', close);
+  const closeOnNavigation = () => { if (location.href !== openedUrl) close(); };
+  window.addEventListener('popstate', closeOnNavigation);
   // 27.x: после смены hash-маршрута меню может перерисоваться внутри shadow DOM, где наблюдатель не видит изменений
-  window.addEventListener('hashchange', () => { if (location.hash === '#vr-remediation') return; close(); setTimeout(ensureMenuItem, 800); });
+  window.addEventListener('hashchange', () => { if (location.hash === '#vr-remediation') return; closeOnNavigation(); setTimeout(ensureMenuItem, 800); });
 
   // ── Обработчики UI ────────────────────────────────────────────────────────
   // Клик по показателю обзора или ссылке с data-drill: выборка в панели
   function drillFromMetrics(spec) {
-    const m = state.metrics; if (!m) return;
+    const m = state.metricsPreview || state.metrics; if (!m) return;
     const sla = { slaCritDays: m.sla.crit, slaHighDays: m.sla.high, slaMedDays: m.sla.med, slaLowDays: m.sla.low };
     const soon = d => Math.max(1, Math.round(d * 0.8));
     const [kind, arg] = spec.split(':');
@@ -1157,19 +1243,104 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
     showDrill($('m-drill'), title, pdql);
   }
 
-  async function runMetrics() {
-    VR.clearDrillCache();
-    $('m-err').textContent = ''; $('m-run').disabled = true;
-    $('m-info').innerHTML = `<span class="spin"></span>${$('m-deep').checked ? 'сбор с историей: до 10 минут' : 'сбор показателей: до 5 минут; внешние источники могут занять дополнительное время'}`;
-    try {
-      state.metrics = await VR.metrics({ deep: $('m-deep').checked });
-      VR.clearDrillCache();
-      snapSave('metrics', state.metrics);
-      $('m-out').innerHTML = renderMetrics(state.metrics); bindFilters($('m-out'));
-      $('m-info').textContent = 'готово'; ['m-report', 'm-dl', 'm-print', 'm-json'].forEach(id => { $(id).disabled = false; }); updateReportButtons();
-    } catch (e) { $('m-err').textContent = e.message; $('m-info').textContent = ''; }
-    $('m-run').disabled = false;
+  let metricsRequest = 0;
+  const previousMetricsNote = () => state.metricsPreview && state.metrics ? `Для экспорта доступен предыдущий снимок от ${VR.fmtDateTime(state.metrics.generatedAt)}.` : '';
+  function showMetricsContextError() {
+    $('m-err').textContent = 'Вкладка потеряла связь с расширением Chrome. Обновите вкладку MaxPatrol VM и запустите расчёт снова.';
+    $('m-run').disabled = true;
+    $('m-quick').disabled = true;
+    $('m-reload').hidden = false;
   }
+  async function runMetrics({ quick = false } = {}) {
+    if (VR.contextUnavailable()) { showMetricsContextError(); return; }
+    const pendingSnapshot = snapshotLoads.get('overview');
+    skipSnapshotRestore('overview');
+    const request = ++metricsRequest, deep = !quick && $('m-deep').checked;
+    const reportIds = ['m-report', 'm-dl', 'm-print', 'm-json'];
+    const setReportAvailability = () => { reportIds.forEach(id => { $(id).disabled = !state.metrics; }); updateReportButtons(); };
+    const updateSection = (id, html) => { const section = $(id); section.innerHTML = html; bindFilters(section); };
+    VR.clearDrillCache();
+    $('m-err').textContent = ''; $('m-run').disabled = true; $('m-quick').disabled = true;
+    let preview, failure = false;
+    const showLoading = () => { $('m-info').innerHTML = `<span class="spin"></span>${quick ? 'Загружаем покрытие и топ узлов.' : 'Считаем показатели по всей базе.'} ${esc(previousMetricsNote())}`; };
+    const showFailure = () => { $('m-info').textContent = [preview ? 'Некоторые показатели не удалось загрузить.' : '', previousMetricsNote()].filter(Boolean).join(' '); };
+    showLoading();
+    // Поздний полный снимок доступен для экспорта, пока новые показатели неполны.
+    pendingSnapshot?.then(snapshot => {
+      if (!snapshot?.value?.sla || request !== metricsRequest || state.metrics) return;
+      state.metrics = snapshot.value;
+      setReportAvailability();
+      if (!preview) {
+        updateSection('m-out', renderMetrics(state.metrics));
+        if (failure) { $('m-info').textContent = snapNote(snapshot.ts); return; }
+      }
+      if (failure) showFailure(); else showLoading();
+    });
+    const onProgress = (part, value) => {
+      if (request !== metricsRequest) return;
+      if (part === 'base') {
+        preview = state.metricsPreview = { ...value };
+        updateSection('m-out', renderMetrics(preview, deep));
+        showLoading();
+        setReportAvailability();
+        return;
+      }
+      preview[part === 'trendSignals' ? 'trendTop' : part] = value;
+      if (['statuses', 'signals', 'slaRows', 'assets'].includes(part)) {
+        const active = $('m-kpis').contains(sh.activeElement) ? sh.activeElement.dataset.drill : null;
+        updateSection('m-kpis', renderMetricKpis(preview));
+        if (active) $('m-kpis').querySelector(`[data-drill="${active}"]`)?.focus({ preventScroll: true });
+      }
+      if (part === 'slaRows') updateSection('m-sla', renderMetricSla(preview));
+      if (part === 'statuses' && Array.isArray(value) && Array.isArray(preview.slaRows)) {
+        const c = VR.computeMetrics(preview);
+        $('m-sla').querySelectorAll('[data-metric-age]').forEach(cell => { cell.textContent = pct(c.age[cell.dataset.metricAge], c.open) + '%'; });
+      }
+      if (part === 'topHosts') updateSection('m-hosts', renderMetricHosts(value));
+      if (part === 'past30') updateSection('m-history', renderMetricHistory(preview));
+      if (part === 'trendTop') updateSection('m-trend', renderMetricTrends(value, true));
+      if (part === 'trendSignals') {
+        const byCve = new Map(value.map(row => [row.CVE, row]));
+        const trends = $('m-trend');
+        trends.querySelectorAll('[data-metric-cve]').forEach(cell => { cell.innerHTML = metricTrendSignal(byCve.get(cell.dataset.metricCve)); });
+        $('m-trend-loading')?.remove();
+        const table = trends.querySelector('table');
+        applyTable(table, tableState(table).sort?.col === 4);
+      }
+    };
+    try {
+      const metrics = await VR.metrics({ deep, quick, onProgress });
+      if (request !== metricsRequest) return;
+      if (quick) {
+        state.metricsPreview = metrics;
+        if (!preview) updateSection('m-out', renderMetrics(metrics));
+        const complete = Array.isArray(metrics.assets) && Array.isArray(metrics.topHosts);
+        const status = complete ? 'Покрытие активов и топ узлов загружены.' : 'Часть показателей активов недоступна.';
+        $('m-info').textContent = [status, previousMetricsNote()].filter(Boolean).join(' ');
+        setReportAvailability();
+        return;
+      }
+      state.metrics = metrics;
+      state.metricsPreview = null;
+      VR.clearDrillCache();
+      snapSave('metrics', metrics);
+      if (!preview) updateSection('m-out', renderMetrics(metrics));
+      $('m-info').textContent = 'готово';
+      setReportAvailability();
+    } catch (e) {
+      if (request !== metricsRequest) return;
+      failure = true;
+      if (!VR.contextUnavailable()) $('m-err').textContent = e.message;
+      showFailure();
+    } finally {
+      if (request === metricsRequest) {
+        if (VR.contextUnavailable()) showMetricsContextError();
+        else { $('m-run').disabled = false; $('m-quick').disabled = false; }
+      }
+    }
+  }
+
+  const remediationScopeNote = ids => Array.isArray(ids) ? `Выборка по активам с наибольшей интегральной уязвимостью (${fmt(ids.length)}).` : '';
 
   function renderQueue() {
     const q0 = state.queue; if (!q0) return;
@@ -1181,7 +1352,7 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
     const byProd = $('q-byprod').checked;
     const totalN = q.groups.reduce((a, g) => a + g.n, 0), trend = q.groups.reduce((a, g) => a + g.trend, 0);
     $('q-sum').style.display = '';
-    $('q-sum').innerHTML = `<div class="kpis">
+    $('q-sum').innerHTML = `${Array.isArray(q.hostIds) ? `<p class="muted">${remediationScopeNote(q.hostIds)}</p>` : ''}<div class="kpis">
       <div class="kpi"><div class="v">${fmt(q.totalGroups)}${q.totalGroups !== q0.totalGroups ? ' <span class="muted">из ' + fmt(q0.totalGroups) + '</span>' : ''}</div><div class="l">решений (${q.scope === 'os' ? 'ОС + версия' : q.scope === 'images' ? 'образ + пакет' : 'ПО + версия'})</div></div>
       <div class="kpi"><div class="v">${fmt(totalN)}</div><div class="l">уязвимостей закроют</div></div>
       <div class="kpi ${trend ? 'bad' : 'ok'}"><div class="v">${fmt(trend)}</div><div class="l">из них трендовых</div></div>
@@ -1200,30 +1371,56 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
     }));
   }
 
+  function detailLoader(preview, load, isCurrent) {
+    let expanded;
+    return async () => {
+      const detail = preview.truncated ? await (expanded ||= load().catch(e => { expanded = null; throw e; })) : preview;
+      if (!isCurrent()) return null;
+      if (detail.truncated) throw new Error('Выборка достигла предела в 20 000 строк. Уточните область операции в MaxPatrol.');
+      return detail;
+    };
+  }
+
+  async function detailAction(btn, status, run) {
+    btn.disabled = true;
+    status.innerHTML = '<span class="spin" aria-hidden="true"></span>Загружаем данные…';
+    try { status.textContent = await run() || ''; }
+    catch (e) { status.textContent = 'ошибка: ' + e.message; }
+    finally { btn.disabled = false; }
+  }
+
+  const enrichDetail = detail => VR.ext('enrich', { cves: detail.cves.slice(0, 200).map(c => c.cve), skipNvd: true,
+    mp: Object.fromEntries(detail.cves.slice(0, 200).map(c => [c.cve, { score: c.score, trend: c.trend, exploit: c.exploit }])) });
+
   async function loadDetail(soft, ver) {
     const box = $('q-detail'), queue = state.queue;
     const pending = { soft, ver, loading: true }; state.detail = pending; let current = pending;
     box.classList.add('detail-active');
     box.innerHTML = `<div class="muted"><span class="spin"></span>Детали: ${esc(soft)} ${esc(ver)}</div>`;
     try {
-      const g0 = state.queue.groups.find(g => g.soft === soft && g.ver === ver);
-      const d = { ...await VR.queueDetail({ scope: state.queue.scope, soft, ver, pkg: g0?.pkg }) };
+      const g0 = queue.groups.find(g => g.soft === soft && g.ver === ver);
+      const args = { scope: queue.scope, soft, ver, minScore: queue.minScore, pkg: g0?.pkg, imageId: g0?.imageId, image: g0?.image, hostIds: queue.hostIds };
+      const d = { ...await VR.queueDetail({ ...args, limit: 50 }) };
       if (state.detail !== pending || state.queue !== queue) return;
       state.detail = d; current = d; d.enrichmentLoading = true; delete d.enrichmentError;
+      const isCurrent = () => state.detail === d && state.queue === queue;
+      const fullDetail = detailLoader(d, () => VR.queueDetail({ ...args, limit: 20000 }), isCurrent);
       sh.querySelectorAll('#q-out tr.click').forEach(tr => tr.classList.toggle('sel', tr.dataset.soft === soft && tr.dataset.ver === ver));
       let enr = null;
       const cveSignal = c => { const r = enr?.results[c.cve]; return `${r?.kev ? kevBadge(c.cve) : ''}${c.trend ? '<span class="badge tag trend">trend</span>' : ''}${c.exploit ? '<span class="badge tag hot">expl</span>' : ''}${r?.epss?.epss != null ? '<span class="muted">EPSS ' + (r.epss.epss * 100).toFixed(0) + '%</span>' : ''}`; };
-      const cveRows = d.cves.slice(0, 80).map(c => `<tr><td>${plink(c.vulnId, c.cve)}</td><td class="n">${c.score}</td><td class="n">${fmt(c.n)}</td><td data-cve-signal="${esc(c.cve)}">${cveSignal(c)}</td></tr>`).join('');
-      const hostRows = d.hosts.slice(0, 80).map(h => `<tr><td class="ell" title="${esc(h.host)}">${alink(h.id, h.host)}</td><td class="n">${fmt(h.n)}</td><td class="n">${h.maxScore}</td></tr>`).join('');
+      const cveRows = d.cves.slice(0, 50).map(c => `<tr><td>${plink(c.vulnId, c.cve)}</td><td class="n">${c.score}</td><td class="n">${fmt(c.n)}</td><td data-cve-signal="${esc(c.cve)}">${cveSignal(c)}</td></tr>`).join('');
+      const hostRows = d.hosts.slice(0, 50).map(h => `<tr><td class="ell" title="${esc(h.host)}">${alink(h.id, h.host)}</td><td class="n">${fmt(h.n)}</td><td class="n">${h.maxScore}</td></tr>`).join('');
       box.innerHTML = `<h3>${esc(soft)} ${esc(ver)}</h3>
-        <div class="muted">${fmt(d.rows)} экземпляров${d.truncated ? ' (выборка усечена до 20000)' : ''}, ${fmt(d.cves.length)} CVE, ${fmt(d.hosts.length)} узлов<span id="d-kev"></span>.</div>
+        <div class="muted">${fmt(d.rows)} экземпляров, ${fmt(d.cves.length)} CVE, ${fmt(d.hosts.length)} узлов<span id="d-kev"></span>.</div>
+        ${Array.isArray(queue.hostIds) ? `<p class="muted">${remediationScopeNote(queue.hostIds)}</p>` : ''}
+        ${d.truncated ? '<p class="muted">Предпросмотр по первым 50 строкам. Для CSV, Jira и массовых действий выборка загружается по запросу.</p>' : ''}
         <div class="row"><button class="btn" id="d-csv">CSV узлов</button><button class="btn" id="d-copy">Скопировать список узлов</button><button class="btn" id="d-pdql">Скопировать PDQL</button><button class="btn" id="d-proj" title="Поставить метку proj:название на все экземпляры группы">В проект</button><span class="muted" id="d-proj-st"></span></div>
         <div class="box"><h3>Задача в Jira</h3>
           <div class="muted">Одна задача на решение: обновить ${esc(soft)} ${esc(ver)}. В описании таблица CVE с EPSS и KEV, список узлов, срок по приоритету.</div>
           <div class="row"><button class="btn acc" id="d-jira" disabled>Создать задачу в Jira</button><button class="btn" id="d-jira-find">Найти существующие</button><span class="muted" id="d-jira-st"></span></div>
           <div class="muted" id="d-enrich-st" role="status">Загружаем EPSS и KEV…</div><div id="d-jira-out"></div>
         </div>
-        <div class="box"><h3>Смена статуса экземпляров (${fmt(d.ids.length)})</h3>
+        <div class="box"><h3>Смена статуса экземпляров${d.truncated ? '' : ` (${fmt(d.ids.length)})`}</h3>
           <div class="row">
             <select aria-label="Новый статус экземпляров" id="d-cmd"><option value="SwitchToInProgressStateCommand">В работе</option><option value="SwitchToAwaitingFixStateCommand">Исправляется до даты</option><option value="SwitchToExcludeStateCommand">Исключить</option><option value="SwitchToNewStateCommand">Вернуть в Новая</option></select>
             <input type="date" aria-label="Срок исправления" id="d-date" value="${plusDays(7)}">
@@ -1237,34 +1434,45 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
         <div class="scroll">${tfilter('фильтр по узлу')}<table><tr><th>узел (карточка)</th><th>уязвимостей</th><th>max CVSS</th></tr>${hostRows}</table></div>`;
       bindFilters(box);
       box.scrollIntoView({ block: 'nearest' });
-      $('d-proj').addEventListener('click', async () => {
-        const name = prompt(`Название проекта (метка proj:название) для ${d.ids.length} экземпляров ${soft} ${ver}:`, String(soft).toLowerCase().replace(/[^a-zа-я0-9]+/gi, '-').slice(0, 30)); if (!name) return;
-        $('d-proj-st').innerHTML = '<span class="spin"></span>';
-        try { await VR.tagInstances(d.ids, 'proj:' + name.trim()); $('d-proj-st').textContent = `метка proj:${name.trim()} поставлена, прогресс во вкладке «Проекты»`; } catch (e) { $('d-proj-st').textContent = 'ошибка: ' + e.message; }
-      });
-      $('d-csv').addEventListener('click', () => download(`hosts_${soft}_${ver}_${today()}.csv`.replace(/[^\w.\-а-яА-Я]+/g, '_'), csv(d.hosts, [['Узел', 'host'], ['ID', 'id'], ['Уязвимостей', 'n'], ['Max CVSS', 'maxScore']]), 'text/csv;charset=utf-8'));
-      $('d-copy').addEventListener('click', () => navigator.clipboard.writeText(d.hosts.map(h => h.host).join('\n')).catch(() => {}));
+      $('d-proj').addEventListener('click', event => detailAction(event.currentTarget, $('d-proj-st'), async () => {
+        const detail = await fullDetail(); if (!detail?.ids.length) return;
+        const name = prompt(`Название проекта (метка proj:название) для ${detail.ids.length} экземпляров ${soft} ${ver}:`, String(soft).toLowerCase().replace(/[^a-zа-я0-9]+/gi, '-').slice(0, 30))?.trim(); if (!name) return;
+        await VR.tagInstances(detail.ids, 'proj:' + name);
+        return `метка proj:${name} поставлена, прогресс во вкладке «Проекты»`;
+      }));
+      $('d-csv').addEventListener('click', event => detailAction(event.currentTarget, $('d-proj-st'), async () => {
+        const detail = await fullDetail(); if (!detail) return;
+        download(`hosts_${soft}_${ver}_${today()}.csv`.replace(/[^\w.\-а-яА-Я]+/g, '_'), csv(detail.hosts, [['Узел', 'host'], ['ID', 'id'], ['Уязвимостей', 'n'], ['Max CVSS', 'maxScore']]), 'text/csv;charset=utf-8');
+      }));
+      $('d-copy').addEventListener('click', event => detailAction(event.currentTarget, $('d-proj-st'), async () => {
+        const detail = await fullDetail(); if (detail) await navigator.clipboard.writeText(detail.hosts.map(h => h.host).join('\n'));
+      }));
       $('d-pdql').addEventListener('click', () => navigator.clipboard.writeText(d.pdql).catch(() => {}));
       const jiraLabelForGroup = VR.jiraLabel(soft);
-      $('d-jira').addEventListener('click', async () => {
-        const st = $('d-jira-st'); $('d-jira').disabled = true; st.innerHTML = '<span class="spin"></span>создаем задачу';
+      $('d-jira').addEventListener('click', async event => {
+        const st = $('d-jira-st'), btn = event.currentTarget; btn.disabled = true; st.innerHTML = '<span class="spin"></span>Готовим задачу';
         try {
           const s = await VR.ext('settings-get');
           if (!s.jiraUrl || !s.jiraToken || !s.jiraProject) throw new Error('Заполните Jira в настройках: адрес, токен, проект');
+          const detail = await fullDetail(); if (!detail?.ids.length) { st.textContent = ''; return; }
           st.innerHTML = '<span class="spin"></span>паспорта и контекст активов';
           // Целевая версия из паспортов топ-3 CVE (по CVSS) и контекст узлов (значимость, ОС, группы)
-          const passports = {};
-          for (const c of d.cves.slice().sort((a, b) => b.score - a.score).slice(0, 3)) { if (c.vulnId) { try { passports[c.cve] = await VR.passport(c.vulnId); } catch (_) {} } }
-          let assetsInfo = {}; try { assetsInfo = await VR.assetsInfo(d.hosts.map(h => h.id)); } catch (_) {}
-          const issue = VR.buildJiraIssue({ detail: d, group: state.queue.groups.find(g => g.soft === soft && g.ver === ver), enrich: enr, sla: s, host: VR.config().host || location.hostname, passports, assetsInfo });
-          if (!confirm(`Создать задачу в Jira (${s.jiraProject}):\n${issue.summary}\nСрок: ${VR.fmtDate(issue.dueDate)}${issue.targetVersion ? '' : '\nЦелевая версия в паспортах не найдена: в задаче будет «до актуальной версии вендора»'}`)) { $('d-jira').disabled = false; st.textContent = ''; return; }
+          const [passportEntries, assetsInfo, enrichment] = await Promise.all([
+            Promise.all(detail.cves.slice(0, 3).filter(c => c.vulnId).map(async c => [c.cve, await VR.passport(c.vulnId).catch(() => null)])),
+            VR.assetsInfo(detail.hosts.map(h => h.id)).catch(() => ({})),
+            detail === d ? enr : enrichDetail(detail).catch(() => enr),
+          ]);
+          if (!isCurrent()) return;
+          const passports = Object.fromEntries(passportEntries);
+          const issue = VR.buildJiraIssue({ detail, group: g0, enrich: enrichment, sla: s, host: VR.config().host || location.hostname, passports, assetsInfo });
+          if (!confirm(`Создать задачу в Jira (${s.jiraProject}):\n${issue.summary}\nСрок: ${VR.fmtDate(issue.dueDate)}${issue.targetVersion ? '' : '\nЦелевая версия в паспортах не найдена: в задаче будет «до актуальной версии вендора»'}`)) { st.textContent = ''; return; }
           const r = await VR.ext('jira-create', issue);
           let tagNote = '';
-          try { await VR.ext('jira-attach', { key: r.key, filename: `mpvm_${soft}_${ver}.csv`.replace(/[^\w.\-]+/g, '_'), content: VR.groupCsv(d, enr, { passports, assetsInfo }) }); tagNote += ', CSV приложен'; } catch (e) { tagNote += `, вложение не удалось: ${e.message}`; }
-          if (s.jiraTagInstances !== false) { try { await VR.tagInstances(d.ids, 'jira:' + r.key); tagNote = `, метка jira:${r.key} поставлена на ${fmt(d.ids.length)} экз.`; } catch (e) { tagNote = `, метку поставить не удалось: ${e.message}`; } }
+          try { await VR.ext('jira-attach', { key: r.key, filename: `mpvm_${soft}_${ver}.csv`.replace(/[^\w.\-]+/g, '_'), content: VR.groupCsv(detail, enrichment, { passports, assetsInfo }) }); tagNote += ', CSV приложен'; } catch (e) { tagNote += `, вложение не удалось: ${e.message}`; }
+          if (s.jiraTagInstances !== false) { try { await VR.tagInstances(detail.ids, 'jira:' + r.key); tagNote += `, метка jira:${r.key} поставлена на ${fmt(detail.ids.length)} экз.`; } catch (e) { tagNote += `, метку поставить не удалось: ${e.message}`; } }
           st.innerHTML = `создана <a href="${esc(r.url)}" target="_blank" rel="noopener" style="color:#2f80ed">${esc(r.key)}</a>${esc(tagNote)}`;
         } catch (e) { st.textContent = 'ошибка: ' + e.message; }
-        $('d-jira').disabled = false;
+        finally { btn.disabled = false; }
       });
       $('d-jira-find').addEventListener('click', async () => {
         const st = $('d-jira-st'); st.innerHTML = '<span class="spin"></span>поиск';
@@ -1274,19 +1482,17 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
           st.textContent = '';
         } catch (e) { st.textContent = 'ошибка: ' + e.message; }
       });
-      $('d-apply').addEventListener('click', async () => {
-        const cmd = $('d-cmd').value;
-        if (!confirm(`Изменить статус ${d.ids.length} экземпляров уязвимостей (${soft} ${ver}) в MaxPatrol VM?`)) return;
-        $('d-apply').disabled = true; $('d-st').innerHTML = '<span class="spin"></span>выполняется';
-        try {
-          const r = await VR.changeStatus({ ids: d.ids, command: cmd, tillDate: $('d-date').value ? $('d-date').value + 'T00:00:00Z' : null, reason: $('d-reason').value, note: $('d-note').value });
-          $('d-st').textContent = r.done === false ? `операция ${r.operationId} еще выполняется на сервере: обработано ${fmt((r.succeed || 0) + (r.failed || 0))} из ${fmt(r.total || r.count)}, проверьте статусы позже` : r.total != null ? `готово: успешно ${fmt(r.succeed || 0)} из ${fmt(r.total)}${r.failed ? ', ошибок ' + fmt(r.failed) : ''}` : `отправлено ${r.count} экз., операция ${r.operationId || 'без id'}`;
-        } catch (e) { $('d-st').textContent = 'ошибка: ' + e.message; }
-        $('d-apply').disabled = false;
+      $('d-apply').addEventListener('click', event => {
+        const command = $('d-cmd').value, date = $('d-date').value, reason = $('d-reason').value, note = $('d-note').value;
+        detailAction(event.currentTarget, $('d-st'), async () => {
+          const detail = await fullDetail(); if (!detail?.ids.length || !confirm(`Изменить статус ${detail.ids.length} экземпляров уязвимостей (${soft} ${ver}) в MaxPatrol VM?`)) return;
+          const r = await VR.changeStatus({ ids: detail.ids, command, tillDate: date ? date + 'T00:00:00Z' : null, reason, note });
+          return r.done === false ? `операция ${r.operationId} еще выполняется на сервере: обработано ${fmt((r.succeed || 0) + (r.failed || 0))} из ${fmt(r.total || r.count)}, проверьте статусы позже` : r.total != null ? `готово: успешно ${fmt(r.succeed || 0)} из ${fmt(r.total)}${r.failed ? ', ошибок ' + fmt(r.failed) : ''}` : `отправлено ${r.count} экз., операция ${r.operationId || 'без id'}`;
+        });
       });
       // Данные стенда уже доступны. Внешние источники дополняют только сигналы,
       // не пересоздавая форму: введённый комментарий, дата и поиск сохраняются.
-      try { enr = await VR.ext('enrich', { cves: d.cves.map(c => c.cve), skipNvd: true, mp: Object.fromEntries(d.cves.map(c => [c.cve, { score: c.score, trend: c.trend, exploit: c.exploit }])) }); }
+      try { enr = await enrichDetail(d); }
       catch (e) { d.enrichmentError = e.message; }
       if (state.detail !== d || state.queue !== queue) return;
       d.enrichment = enr; d.enrichmentLoading = false;
@@ -1302,7 +1508,7 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
 
 
   const PAGES = {
-    overview: ['Состояние защищённости', 'Открытые уязвимости, сроки устранения и сигналы эксплуатации в одном срезе.', 'Показатели ещё не загружены', 'Обновите показатели, чтобы увидеть приоритеты и состояние инфраструктуры.', 'm-out', 'm-run'],
+    overview: ['Состояние защищённости', 'Открытые уязвимости, сроки устранения и сигналы эксплуатации в одном срезе.', 'Показатели ещё не загружены', 'Обновите активы, чтобы увидеть покрытие и топ узлов.', 'm-out', 'm-quick'],
     queue: ['Очередь устранения', 'Устраняйте уязвимости группами: одно обновление закрывает несколько рисков.'],
     patches: ['Патчи', 'Один патч закрывает десятки уязвимостей: ставьте обновления вендора там, где эффект больше.', 'Соберите список патчей', 'Сгруппируйте открытые уязвимости по патчам из паспортов MaxPatrol: ссылка, число уязвимостей и узлы для установки.', 'pt-sum', 'pt-run'],
     assets: ['Риск активов', 'Оцените риск каждого узла и начните с активов, которым нужно внимание.', 'Оцените риск инфраструктуры', 'Рассчитайте риск, чтобы сравнить активы и увидеть основные источники угроз.', 'a-out', 'a-run'],
@@ -1362,6 +1568,13 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
 
   function bind() {
     setupPresentation();
+    const editedSnapshotFields = new Set();
+    const setSnapshotField = (id, value) => {
+      if (value != null && !editedSnapshotFields.has(id)) $(id).value = value;
+    };
+    ['a-imp', 'c-cves'].forEach(id => {
+      $(id).addEventListener('input', () => editedSnapshotFields.add(id));
+    });
     $('close').addEventListener('click', close);
     sh.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
       closePop();
@@ -1369,10 +1582,14 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
       sh.querySelectorAll('.pane').forEach(p => p.classList.toggle('active', p.dataset.t === b.dataset.t));
       $('crumb').textContent = b.textContent; sh.querySelector('.body').scrollTop = 0; updateReportButtons();
       if (b.dataset.t === 'cve' && !$('c-cves').value) { const c = scanPageCves(); if (c.length) { $('c-cves').value = c.join(', '); $('c-scan-info').textContent = `найдено на странице: ${c.length}`; } }
+      if (b.dataset.t === 'settings') loadBduInfo();
+      restoreSnapshot();
     }));
 
     // Обзор
-    $('m-run').addEventListener('click', runMetrics);
+    $('m-quick').addEventListener('click', () => runMetrics({ quick: true }));
+    $('m-run').addEventListener('click', () => runMetrics());
+    $('m-reload').addEventListener('click', () => location.reload());
     $('m-report').addEventListener('click', () => { if (state.metrics) openHtml(REPORTS.overview.html(), `vm_report_${today()}.html`); });
     $('m-json').addEventListener('click', () => { if (state.metrics) download(`vm_metrics_${today()}.json`, JSON.stringify(state.metrics, null, 2), 'application/json'); });
     $('m-dl').addEventListener('click', () => { if (state.metrics) download(`vm_report_${today()}.html`, REPORTS.overview.html(), 'text/html;charset=utf-8'); });
@@ -1384,18 +1601,119 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
     });
 
     // Очередь
+    const queueInputs = () => ({ scope: $('q-scope').value, minScore: $('q-min').value, limit: parseInt($('q-limit').value, 10) || 50, priority: $('q-host-scope').value === 'priority' });
+    const isSharedExactQueue = ({ scope, minScore, limit, priority } = queueInputs()) => {
+      // На 27.x PDQL требует cookie текущей вкладки. До ответа о версии судим по интерфейсу.
+      const major = VR.productCached()?.major;
+      const supportsBackground = major ? major >= 28 : !VR.isLegacyUi();
+      return supportsBackground && !priority && scope === 'softs' && Number(minScore) === 0 && limit === 50;
+    };
+    const exactQueueVisible = () => opened && currentTab() === 'queue' && isSharedExactQueue();
+    let sharedQueue = null, sharedRead = 0, queueStatusTimer = null, sharedStatusPending = false;
+    let shownSnapshotAt = null, queueRequesting = false;
+    const setQueueButton = () => {
+      const paused = sharedQueue?.retryAt > Date.now();
+      $('q-run').disabled = queueRequesting || (isSharedExactQueue() && Boolean(sharedQueue?.running || paused));
+    };
+    const showQueue = (queue, snapshotAt = null) => {
+      const detail = state.detail;
+      if (snapshotAt && shownSnapshotAt && detail && queue.groups.some(g => g.soft === detail.soft && g.ver === detail.ver)) {
+        // Детали загружаются отдельно. Сохраняем их запрос и заполненные поля при фоновом обновлении списка.
+        Object.assign(state.queue, queue);
+      } else {
+        state.queue = queue;
+        state.detail = null;
+        $('q-detail').classList.remove('detail-active');
+        $('q-detail').innerHTML = '<div class="muted">Выберите группу слева.</div>';
+      }
+      shownSnapshotAt = snapshotAt;
+      $('q-snapshot').textContent = snapshotAt ? `Точный топ-50 по всей базе. Снимок от ${VR.fmtDateTime(snapshotAt)}` : '';
+      $('q-csv').disabled = false;
+      $('q-pdql').disabled = false;
+      renderQueue();
+      updateReportButtons();
+    };
+    function scheduleQueueStatus(delay) {
+      clearTimeout(queueStatusTimer);
+      queueStatusTimer = setTimeout(() => {
+        if (exactQueueVisible()) refreshSharedQueue();
+      }, delay);
+    }
+    function paintSharedQueue() {
+      clearTimeout(queueStatusTimer);
+      setQueueButton();
+      if (!sharedQueue || !exactQueueVisible()) return;
+      const { snapshot, running, retryAt, error } = sharedQueue;
+      if (snapshot && shownSnapshotAt !== snapshot.ts) showQueue(snapshot.queue, snapshot.ts);
+      if (!snapshot && shownSnapshotAt === null && state.queue) {
+        $('q-snapshot').textContent = 'Показана предыдущая ручная выборка. Точный топ-50 появится после успешного общего расчёта.';
+      }
+      const paused = retryAt > Date.now();
+      $('q-err').textContent = error || '';
+      $('q-info').textContent = running ? 'Выполняется общий расчёт топ-50' : paused ? `Пауза до ${VR.fmtDateTime(retryAt)}` : '';
+      if (running || paused) scheduleQueueStatus(running ? 2500 : retryAt - Date.now() + 100);
+    }
+    async function refreshSharedQueue(op = 'queue-state') {
+      // Применяем подтверждение запуска прежде ответа на уведомление из storage.
+      if (op === 'queue-state' && queueRequesting) { sharedStatusPending = true; return; }
+      const request = ++sharedRead;
+      try {
+        const status = await VR.ext(op, { version: VR.productCached()?.version || '' });
+        if (request !== sharedRead) return;
+        sharedQueue = status;
+        paintSharedQueue();
+      } catch (error) {
+        if (request === sharedRead && exactQueueVisible()) {
+          $('q-err').textContent = error.message;
+          if (op === 'queue-start') $('q-info').textContent = '';
+          if (!VR.contextUnavailable() && (op === 'queue-start' || sharedQueue?.running || sharedQueue?.retryAt)) scheduleQueueStatus(5000);
+        }
+      }
+    }
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && sharedQueue?.key && Object.hasOwn(changes, sharedQueue.key) && exactQueueVisible()) refreshSharedQueue();
+    });
+    ['q-scope', 'q-min', 'q-limit', 'q-host-scope'].forEach(id => $(id).addEventListener('change', () => {
+      if (exactQueueVisible()) refreshSharedQueue();
+      else {
+        if (shownSnapshotAt === null) $('q-snapshot').textContent = '';
+        setQueueButton();
+      }
+    }));
     $('q-byprod').addEventListener('change', renderQueue);
     sh.querySelectorAll('.q-filter').forEach(el => el.addEventListener('change', renderQueue));
     $('q-run').addEventListener('click', async () => {
-      $('q-err').textContent = ''; $('q-run').disabled = true; $('q-info').innerHTML = '<span class="spin"></span>PDQL выполняется: до 5 минут';
+      if (queueRequesting) return;
+      const inputs = queueInputs();
+      queueRequesting = true;
+      setQueueButton();
+      $('q-err').textContent = '';
+      if (isSharedExactQueue(inputs)) {
+        $('q-info').textContent = 'Проверяем общий расчёт топ-50';
+        try { await refreshSharedQueue('queue-start'); }
+        finally {
+          queueRequesting = false;
+          setQueueButton();
+          if (sharedStatusPending && exactQueueVisible()) refreshSharedQueue();
+          sharedStatusPending = false;
+        }
+        return;
+      }
+      skipSnapshotRestore('queue');
+      $('q-info').innerHTML = '<span class="spin"></span>PDQL выполняется: до 5 минут';
       try {
         state.detail = null; $('q-detail').classList.remove('detail-active'); $('q-detail').innerHTML = '<div class="muted">Выберите группу слева.</div>';
-        state.queue = await VR.queue({ scope: $('q-scope').value, minScore: $('q-min').value, limit: parseInt($('q-limit').value) || 300 });
-        $('q-info').textContent = `готово: ${state.queue.totalGroups} групп`; $('q-csv').disabled = false; $('q-pdql').disabled = false;
-        snapSave('queue', { queue: state.queue, scope: $('q-scope').value, minScore: $('q-min').value, limit: $('q-limit').value });
-        renderQueue(); updateReportButtons();
+        const result = await VR.queue(inputs);
+        $('q-info').textContent = `Загружено групп: ${result.totalGroups}${result.truncated ? '. Для расширения увеличьте число групп.' : ''}`;
+        if (!inputs.priority && inputs.limit === 50) snapSave('queue', { queue: result, ...inputs, pageLimit: true });
+        showQueue(result);
       } catch (e) { $('q-err').textContent = e.message; $('q-info').textContent = ''; }
-      $('q-run').disabled = false;
+      finally {
+        queueRequesting = false;
+        setQueueButton();
+        if (exactQueueVisible()) refreshSharedQueue();
+        sharedStatusPending = false;
+      }
     });
     $('q-csv').addEventListener('click', () => { if (state.queue) download(`remediation_queue_${today()}.csv`, REPORTS.queue.csv(), 'text/csv;charset=utf-8'); });
     $('q-pdql').addEventListener('click', () => { if (state.queue) navigator.clipboard.writeText(state.queue.pdql).catch(() => {}); $('q-info').textContent = 'PDQL скопирован'; });
@@ -1414,13 +1732,14 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
     const renderPatches = () => {
       const d = state.patches; if (!d) return;
       $('pt-grid').hidden = false; $('pt-csv').disabled = false; $('pt-pdql').disabled = false;
-      $('pt-sum').innerHTML = `<div class="kpis">
+      $('pt-expanded').hidden = !d.preview;
+      $('pt-sum').innerHTML = `${Array.isArray(d.hostIds) ? `<p class="muted">${remediationScopeNote(d.hostIds)}</p>` : ''}<div class="kpis">
         <div class="kpi"><span class="v">${fmt(d.total.patchesWithLink ?? d.total.patches)}</span><span class="l">патчей со ссылкой${d.total.patchesWithLink != null && d.total.patchesWithLink !== d.total.patches ? ` из ${fmt(d.total.patches)}` : ''}</span></div>
         <div class="kpi"><span class="v">${fmt(d.total.vulns)}</span><span class="l">уязвимостей закроют</span></div>
-        <div class="kpi"><span class="v">${fmt(d.total.hosts)}</span><span class="l">узлов для установки</span></div>
+        <div class="kpi"><span class="v">${d.total.hosts == null ? '—' : fmt(d.total.hosts)}</span><span class="l">узлов для установки</span></div>
         <div class="kpi"><span class="v">${pct(d.patches.slice(0, 5).reduce((s, p) => s + p.n, 0), d.total.vulns)}%</span><span class="l">закрывают топ-5 патчей</span></div></div>
         ${d.total.noLinkVulns ? `<div class="inline-notice"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path d="M10 2 19 18H1L10 2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 7v5m0 2v1" stroke="currentColor" stroke-width="1.5"/></svg><div><strong>Для ${fmt(d.total.noLinkVulns)} уязвимостей на ${fmt(d.total.noLinkHosts)} узлах не указана ссылка на патч</strong><p>Исправление есть в паспорте. Уточните обновление у вендора; эта группа не входит в показатели патчей выше.</p></div></div>` : ''}
-        ${d.truncated ? '<div class="note">Пар «патч × узел» больше 5 000: список усечён.</div>' : ''}`;
+        ${d.preview ? `<div class="note">Показатели по первым ${fmt(d.limit)} группам. Уникальные узлы в выбранной области доступны в расширенном списке.</div>` : d.truncated ? '<div class="note">Пар «патч × узел» больше 5 000: список усечён.</div>' : ''}`;
       const sig = p => `${p.trend ? '<span class="badge tag kev sm">Трендовые · ' + fmt(p.trend) + '</span>' : ''}${p.expl ? '<span class="badge tag hot sm">С эксплойтом · ' + fmt(p.expl) + '</span>' : ''}` || '<span class="muted">—</span>';
       const rows = d.patches.map(p => `<tr class="click" data-patch="${esc(p.patch)}"><td class="patch-name"><button type="button" class="row-action" aria-controls="pt-detail" aria-expanded="false">${esc(p.patch)}</button></td><td>${p.url ? `<a class="lnk" href="${esc(p.url)}" target="_blank" rel="noopener" title="Открыть страницу вендора: ${esc(p.url)}">${esc(p.kb || 'Вендор')} ↗</a>` : '<span class="muted">—</span>'}</td><td class="n">${esc(VR.fmtDate(p.date)) || '—'}</td><td class="n">${fmt(p.n)}</td><td class="n">${fmt(p.hostsCount)}</td><td class="n">${p.crit ? cnt(p.crit, 'red') : '0'}</td><td class="n">${esc(p.maxScore ?? '—')}</td><td class="sig">${sig(p)}</td></tr>`).join('');
       // Ячейки совпадают с колонками: colspan ломает сортировку и фильтры.
@@ -1432,14 +1751,14 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
       }));
     };
     async function loadPatch(name) {
-      const p = state.patches?.patches.find(x => x.patch === name); if (!p) return;
+      const patches = state.patches, p = patches?.patches.find(x => x.patch === name); if (!p) return;
       const request = ++patchRequest, box = $('pt-detail'); state.patchDetail = { patch: name, loading: true };
       box.hidden = false; box.innerHTML = `<div class="muted" role="status"><span class="spin" aria-hidden="true"></span>Загружаем узлы и CVE для ${esc(name)}…</div>`;
       selectPatchRow(name);
       try {
-        const d = await VR.patchDetail({ patch: name }); if (request !== patchRequest) return;
+        const d = await VR.patchDetail({ patch: name, limit: 50, hostIds: patches.hostIds }); if (request !== patchRequest) return;
         state.patchDetail = d; snapSave('patches', { patches: state.patches, detail: d });
-        await renderPatchDetail(p, d, request);
+        renderPatchDetail(p, d, request);
         if (request === patchRequest && sh.querySelector('#tab-patches.active')) {
           $('pt-d-title')?.focus({ preventScroll: true }); box.scrollIntoView({ block: 'start' });
         }
@@ -1450,30 +1769,35 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
         $('pt-retry').addEventListener('click', () => loadPatch(name));
       }
     }
-    async function renderPatchDetail(p, d, request = patchRequest) {
+    function renderPatchDetail(p, d, request = patchRequest) {
       const box = $('pt-detail');
-      d.enrichmentLoading = true; delete d.enrichmentError;
-      let enr = null; try { enr = await VR.ext('enrich', { cves: d.cves.map(c => c.cve), skipNvd: true, mp: Object.fromEntries(d.cves.map(c => [c.cve, { score: c.score, trend: c.trend, exploit: c.exploit }])) }); } catch (e) { d.enrichmentError = e.message; }
-      if (request !== patchRequest || state.patchDetail !== d) return;
-      d.enrichment = enr; d.enrichmentLoading = false; snapSave('patches', { patches: state.patches, detail: d });
+      const isCurrent = () => request === patchRequest && state.patchDetail === d;
+      if (!isCurrent()) return;
+      let enr = d.enrichment || null;
+      d.enrichmentLoading = !!d.cves.length && !enr;
+      const hostIds = state.patches?.hostIds;
+      const fullDetail = detailLoader(d, () => VR.patchDetail({ patch: p.patch, limit: 20000, hostIds }), isCurrent);
       box.hidden = false; selectPatchRow(p.patch);
-      const kevN = enr ? d.cves.filter(c => enr.results[c.cve]?.kev).length : 0;
+      const kevN = () => enr ? d.cves.filter(c => enr.results[c.cve]?.kev).length : 0;
       const impRu = { H: 'высокая', M: 'средняя', L: 'низкая', ND: 'не задана' };
-      const hostRows = d.hosts.slice(0, 200).map(h => `<tr><td class="ell" title="${esc(h.host)}">${alink(h.id, h.host)}</td><td>${esc(h.os || '')}</td><td>${esc(impRu[h.imp] || h.imp)}</td><td class="n">${fmt(h.n)}</td><td class="n">${h.maxScore}</td></tr>`).join('');
-      const cveRows = d.cves.slice(0, 100).map(c => { const r = enr?.results[c.cve]; return `<tr><td>${plink(c.vulnId, c.cve)}</td><td class="n">${c.score}</td><td class="n">${fmt(c.n)}</td><td>${r?.kev ? kevBadge(c.cve) : ''}${c.trend ? '<span class="badge tag kev sm">Трендовая</span>' : ''}${c.exploit ? '<span class="ttag">Есть эксплойт</span>' : ''}${r?.epss?.epss != null ? '<span class="muted">EPSS ' + (r.epss.epss * 100).toFixed(0) + '%</span>' : ''}</td></tr>`; }).join('');
+      const hostRows = d.hosts.slice(0, 50).map(h => `<tr><td class="ell" title="${esc(h.host)}">${alink(h.id, h.host)}</td><td>${esc(h.os || '')}</td><td>${esc(impRu[h.imp] || h.imp)}</td><td class="n">${fmt(h.n)}</td><td class="n">${h.maxScore}</td></tr>`).join('');
+      const cveSignal = c => { const r = enr?.results[c.cve]; return `${r?.kev ? kevBadge(c.cve) : ''}${c.trend ? '<span class="badge tag kev sm">Трендовая</span>' : ''}${c.exploit ? '<span class="ttag">Есть эксплойт</span>' : ''}${r?.epss?.epss != null ? '<span class="muted">EPSS ' + (r.epss.epss * 100).toFixed(0) + '%</span>' : ''}`; };
+      const cveRows = d.cves.slice(0, 50).map(c => `<tr><td>${plink(c.vulnId, c.cve)}</td><td class="n">${c.score}</td><td class="n">${fmt(c.n)}</td><td data-cve-signal="${esc(c.cve)}">${cveSignal(c)}</td></tr>`).join('');
       box.innerHTML = `<div class="detail-heading"><div><span class="eyebrow">Выбранный патч${p.date ? ' · выпущен ' + esc(VR.fmtDate(p.date)) : ''}</span><h3 id="pt-d-title" tabindex="-1">${p.url ? `<a class="lnk" href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.patch)} ↗</a>` : esc(p.patch)}</h3></div><button type="button" class="close" id="pt-d-close" aria-label="Закрыть детали патча">×</button></div>
-        <div class="detail-facts"><span>Экземпляров: <b>${fmt(d.rows)}</b></span><span>Узлов: <b>${fmt(d.hosts.length)}</b></span><span>CVE: <b>${fmt(d.cves.length)}</b></span><span>Уязвимостей: <b>${fmt(d.vulns.length)}</b></span>${kevN ? `<span class="badge tag kev sm">CISA KEV · ${fmt(kevN)} CVE</span>` : ''}</div>
-        ${d.truncated ? '<div class="note">Показаны первые 20 000 экземпляров. Действия применяются только к загруженной выборке.</div>' : ''}
+        <div class="detail-facts"><span>Экземпляров: <b>${fmt(d.rows)}</b></span><span>Узлов: <b>${fmt(d.hosts.length)}</b></span><span>CVE: <b>${fmt(d.cves.length)}</b></span><span>Уязвимостей: <b>${fmt(d.vulns.length)}</b></span><span id="pt-d-kev" class="badge tag kev sm"${kevN() ? '' : ' hidden'}>CISA KEV · ${fmt(kevN())} CVE</span></div>
+        ${Array.isArray(hostIds) ? `<p class="muted">${remediationScopeNote(hostIds)}</p>` : ''}
+        ${d.truncated ? '<div class="note">Предпросмотр. Для CSV, Jira и массовых действий выборка загружается по запросу.</div>' : ''}
+        <div id="pt-d-enrich" class="muted" role="status">${d.enrichmentLoading ? 'Загружаем EPSS и KEV…' : ''}</div>
         <div class="row"><button class="btn" id="pt-d-csv">CSV узлов и CVE</button><button class="btn" id="pt-d-copy">Скопировать узлы</button><a class="btn" href="${esc(mpListUrl(d.pdql))}">Открыть в MaxPatrol</a><button class="btn" id="pt-d-proj" title="Метка proj:название на все экземпляры патча">В проект</button><span class="muted" id="pt-d-proj-st" role="status"></span></div>
         <div class="patch-actions">
-          <section class="action-panel" aria-labelledby="pt-jira-title"><h3 id="pt-jira-title">Запланировать установку</h3><p class="muted">Создайте одну задачу в Jira на ${fmt(d.hosts.length)} узлах. В неё войдут ссылка на патч, список CVE с KEV и EPSS, узлы и CSV во вложении.</p><p class="muted">Если включено в настройках, экземпляры получат метку jira:KEY для отслеживания задачи.</p><div class="row"><button class="btn acc" id="pt-d-jira">Создать задачу в Jira</button><span class="muted" id="pt-d-jira-st" role="status"></span></div></section>
-          <section class="action-panel" aria-labelledby="pt-status-title"><h3 id="pt-status-title">Изменить статус</h3><p class="muted">Для ${fmt(d.ids.length)} экземпляров выбранного патча в MaxPatrol VM.</p>
+          <section class="action-panel" aria-labelledby="pt-jira-title"><h3 id="pt-jira-title">Запланировать установку</h3><p class="muted">Создайте одну задачу в Jira для ${d.truncated ? 'выбранного патча' : `${fmt(d.hosts.length)} узлов`}. В неё войдут ссылка на патч, список CVE с KEV и EPSS, узлы и CSV во вложении.</p><p class="muted">Если включено в настройках, экземпляры получат метку jira:KEY для отслеживания задачи.</p><div class="row"><button class="btn acc" id="pt-d-jira">Создать задачу в Jira</button><span class="muted" id="pt-d-jira-st" role="status"></span></div></section>
+          <section class="action-panel" aria-labelledby="pt-status-title"><h3 id="pt-status-title">Изменить статус</h3><p class="muted">Для ${d.truncated ? 'всех' : fmt(d.ids.length)} экземпляров выбранного патча в MaxPatrol VM.</p>
             <div class="status-fields"><div class="field"><label for="pt-d-cmd">Новый статус</label><select id="pt-d-cmd"><option value="SwitchToInProgressStateCommand">В работе</option><option value="SwitchToAwaitingFixStateCommand">Исправляется до даты</option><option value="SwitchToNewStateCommand">Новая</option></select></div><div class="field" id="pt-date-field" hidden><label for="pt-d-date">Исправить до</label><input type="date" id="pt-d-date" required value="${plusDays(7)}"></div></div>
             <div class="field"><label for="pt-d-note">Комментарий <span class="muted">(необязательно)</span></label><input type="text" id="pt-d-note" placeholder="Например, согласовано окно обновления" autocomplete="off"></div>
             <div class="row"><button class="btn" id="pt-d-apply">Применить статус</button><span class="muted" id="pt-d-st" role="status"></span></div></section>
         </div>
-        <section class="patch-section" aria-labelledby="pt-hosts-title"><h4 id="pt-hosts-title">Узлы для установки <span>${fmt(d.hosts.length)}</span></h4>${d.hosts.length > 200 ? '<p class="muted">Первые 200 узлов. Полный список доступен в CSV.</p>' : ''}${tfilter('Найти узел…')}<div class="scroll"><table aria-labelledby="pt-hosts-title"><tr><th>узел (карточка)</th><th>ОС</th><th>значимость</th><th class="n">уязвимостей</th><th class="n">max CVSS</th></tr>${hostRows}</table></div></section>
-        <section class="patch-section" aria-labelledby="pt-cves-title"><h4 id="pt-cves-title">Уязвимости CVE <span>${fmt(d.cves.length)}</span></h4>${d.cves.length > 100 ? '<p class="muted">Первые 100 CVE. Полный список доступен в CSV.</p>' : ''}${tfilter('Найти CVE…')}<div class="scroll"><table aria-labelledby="pt-cves-title"><tr><th>CVE (паспорт)</th><th class="n">CVSS</th><th class="n">экземпляров</th><th>сигналы</th></tr>${cveRows}</table></div></section>`;
+        <section class="patch-section" aria-labelledby="pt-hosts-title"><h4 id="pt-hosts-title">Узлы для установки <span>${fmt(d.hosts.length)}</span></h4>${d.hosts.length > 50 ? '<p class="muted">Первые 50 узлов. Полный список доступен в CSV.</p>' : ''}${tfilter('Найти узел…')}<div class="scroll"><table aria-labelledby="pt-hosts-title"><tr><th>узел (карточка)</th><th>ОС</th><th>значимость</th><th class="n">уязвимостей</th><th class="n">max CVSS</th></tr>${hostRows}</table></div></section>
+        <section class="patch-section" aria-labelledby="pt-cves-title"><h4 id="pt-cves-title">Уязвимости CVE <span>${fmt(d.cves.length)}</span></h4>${d.cves.length > 50 ? '<p class="muted">Первые 50 CVE. Полный список доступен в CSV.</p>' : ''}${tfilter('Найти CVE…')}<div class="scroll"><table aria-labelledby="pt-cves-title"><tr><th>CVE (паспорт)</th><th class="n">CVSS</th><th class="n">экземпляров</th><th>сигналы</th></tr>${cveRows}</table></div></section>`;
       bindFilters(box);
       $('pt-d-cmd').addEventListener('change', () => { $('pt-date-field').hidden = $('pt-d-cmd').value !== 'SwitchToAwaitingFixStateCommand'; });
       $('pt-d-close').addEventListener('click', () => {
@@ -1481,66 +1805,97 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
         closePatch(); snapSave('patches', { patches: state.patches, detail: null });
         (row?.querySelector('.row-action') || $('pt-run')).focus();
       });
-      $('pt-d-csv').addEventListener('click', () => download(`patch_${(p.kb || p.patch).replace(/[^\w.-]+/g, '_').slice(0, 40)}_${today()}.csv`, VR.reports.csv(makeSpec('Выбранный патч ' + p.patch, detailSections('Патч', d))), 'text/csv;charset=utf-8'));
-      $('pt-d-copy').addEventListener('click', () => navigator.clipboard.writeText(d.hosts.map(h => h.host).join('\n')).catch(() => {}));
-      if (!d.ids.length) ['pt-d-proj', 'pt-d-jira', 'pt-d-apply'].forEach(id => { $(id).disabled = true; });
-      $('pt-d-proj').addEventListener('click', async event => {
-        const btn = event.currentTarget, st = $('pt-d-proj-st');
-        const name = prompt(`Название проекта (метка proj:название) для ${d.ids.length} экземпляров патча:`, (p.kb || p.patch).toLowerCase().replace(/[^a-zа-я0-9]+/gi, '-').slice(0, 30)); if (!name) return;
-        btn.disabled = true; st.innerHTML = '<span class="spin" aria-hidden="true"></span>Добавляем в проект…';
-        try { await VR.tagInstances(d.ids, 'proj:' + name.trim()); st.textContent = `метка proj:${name.trim()} поставлена, прогресс во вкладке «Проекты»`; }
-        catch (e) { st.textContent = 'ошибка: ' + e.message; }
-        finally { btn.disabled = false; }
-      });
+      const enrichmentRequest = d.enrichmentLoading ? enrichDetail(d).then(result => {
+        if (!isCurrent()) return result;
+        enr = result; d.enrichment = result; delete d.enrichmentError;
+        const byCve = new Map(d.cves.map(c => [c.cve, c]));
+        box.querySelectorAll('[data-cve-signal]').forEach(cell => { cell.innerHTML = cveSignal(byCve.get(cell.dataset.cveSignal)); });
+        const badge = $('pt-d-kev'); badge.hidden = !kevN(); badge.textContent = `CISA KEV · ${fmt(kevN())} CVE`;
+        $('pt-d-enrich').textContent = '';
+        box.querySelectorAll('table').forEach(table => applyTable(table, !!tableState(table).sort));
+        return result;
+      }).catch(e => {
+        if (isCurrent()) { d.enrichmentError = e.message; $('pt-d-enrich').textContent = 'Внешние сигналы недоступны: ' + e.message; }
+        return null;
+      }).finally(() => {
+        d.enrichmentLoading = false;
+        if (isCurrent()) snapSave('patches', { patches: state.patches, detail: d });
+      }) : Promise.resolve(enr);
+      const actionEnrichment = detail => detail === d ? enrichmentRequest : enrichDetail(detail).catch(() => enr);
+      $('pt-d-csv').addEventListener('click', event => detailAction(event.currentTarget, $('pt-d-proj-st'), async () => {
+        const detail = await fullDetail(); if (!detail) return;
+        const enrichment = await actionEnrichment(detail);
+        if (!isCurrent()) return;
+        download(`patch_${(p.kb || p.patch).replace(/[^\w.-]+/g, '_').slice(0, 40)}_${today()}.csv`, VR.reports.csv(makeSpec('Выбранный патч ' + p.patch, detailSections('Патч', { ...detail, enrichment }))), 'text/csv;charset=utf-8');
+      }));
+      $('pt-d-copy').addEventListener('click', event => detailAction(event.currentTarget, $('pt-d-proj-st'), async () => {
+        const detail = await fullDetail(); if (detail) await navigator.clipboard.writeText(detail.hosts.map(h => h.host).join('\n'));
+      }));
+      if (!d.ids.length && !d.truncated) ['pt-d-proj', 'pt-d-jira', 'pt-d-apply'].forEach(id => { $(id).disabled = true; });
+      $('pt-d-proj').addEventListener('click', event => detailAction(event.currentTarget, $('pt-d-proj-st'), async () => {
+        const detail = await fullDetail(); if (!detail?.ids.length) return;
+        const name = prompt(`Название проекта (метка proj:название) для ${detail.ids.length} экземпляров патча:`, (p.kb || p.patch).toLowerCase().replace(/[^a-zа-я0-9]+/gi, '-').slice(0, 30))?.trim(); if (!name) return;
+        await VR.tagInstances(detail.ids, 'proj:' + name);
+        return `метка proj:${name} поставлена, прогресс во вкладке «Проекты»`;
+      }));
       $('pt-d-jira').addEventListener('click', async () => {
         const st = $('pt-d-jira-st'), btn = $('pt-d-jira'); btn.disabled = true; st.innerHTML = '<span class="spin" aria-hidden="true"></span>Готовим задачу…';
         try {
           const s = await VR.ext('settings-get');
           if (!s.jiraUrl || !s.jiraToken || !s.jiraProject) throw new Error('Заполните Jira в настройках: адрес, токен, проект');
-          const issue = VR.buildPatchJiraIssue({ patch: p, detail: d, enrich: enr, sla: s, host: VR.config().host || location.hostname });
+          const detail = await fullDetail(); if (!detail?.ids.length) { st.textContent = ''; return; }
+          const enrichment = await actionEnrichment(detail);
+          if (!isCurrent()) return;
+          const issue = VR.buildPatchJiraIssue({ patch: p, detail, enrich: enrichment, sla: s, host: VR.config().host || location.hostname });
           if (!confirm(`Создать задачу в Jira (${s.jiraProject}):\n${issue.summary}\nСрок: ${VR.fmtDate(issue.dueDate)}`)) { btn.disabled = false; st.textContent = ''; return; }
           const r = await VR.ext('jira-create', issue);
           let note = '';
           try { await VR.ext('jira-attach', { key: r.key, filename: `mpvm_patch_${(p.kb || 'patch').replace(/[^\w.-]+/g, '_')}.csv`, content: issue.csv }); note += ', CSV приложен'; } catch (e) { note += ', вложение не удалось'; }
-          if (s.jiraTagInstances !== false) { try { await VR.tagInstances(d.ids, 'jira:' + r.key); note += `, метка jira:${r.key} на ${fmt(d.ids.length)} экз.`; } catch (e) { note += ', метку поставить не удалось'; } }
+          if (s.jiraTagInstances !== false) { try { await VR.tagInstances(detail.ids, 'jira:' + r.key); note += `, метка jira:${r.key} на ${fmt(detail.ids.length)} экз.`; } catch (e) { note += ', метку поставить не удалось'; } }
           st.innerHTML = `создана <a href="${esc(r.url)}" target="_blank" rel="noopener" class="lnk">${esc(r.key)}</a>${esc(note)}`;
           btn.textContent = 'Задача создана'; btn.dataset.done = '1';
         } catch (e) { st.textContent = 'ошибка: ' + e.message; }
-        if (!btn.dataset.done) btn.disabled = false;
+        finally { if (!btn.dataset.done) btn.disabled = false; }
       });
       $('pt-d-apply').addEventListener('click', async event => {
         // Сохраняем элементы текущей панели: пользователь может закрыть её во время запроса.
         const btn = event.currentTarget, st = $('pt-d-st'), cmd = $('pt-d-cmd').value;
         const date = $('pt-d-date'), note = $('pt-d-note').value;
         if (cmd === 'SwitchToAwaitingFixStateCommand' && !date.reportValidity()) return;
-        if (!confirm(`Изменить статус ${d.ids.length} экземпляров уязвимостей патча «${p.patch}» в MaxPatrol VM?`)) return;
+        const tillDate = cmd === 'SwitchToAwaitingFixStateCommand' && date.value ? date.value + 'T00:00:00Z' : null;
         btn.disabled = true; st.innerHTML = '<span class="spin" aria-hidden="true"></span>Выполняется…';
         try {
-          const r = await VR.changeStatus({ ids: d.ids, command: cmd, tillDate: cmd === 'SwitchToAwaitingFixStateCommand' && date.value ? date.value + 'T00:00:00Z' : null, note });
+          const detail = await fullDetail();
+          if (!detail?.ids.length || !confirm(`Изменить статус ${detail.ids.length} экземпляров уязвимостей патча «${p.patch}» в MaxPatrol VM?`)) { st.textContent = ''; return; }
+          const r = await VR.changeStatus({ ids: detail.ids, command: cmd, tillDate, note });
           st.textContent = r.done === false ? `операция ${r.operationId} еще выполняется: обработано ${fmt((r.succeed || 0) + (r.failed || 0))} из ${fmt(r.total || r.count)}` : r.total != null ? `готово: успешно ${fmt(r.succeed || 0)} из ${fmt(r.total)}${r.failed ? ', ошибок ' + fmt(r.failed) : ''}` : `отправлено ${r.count} экз.`;
         } catch (e) { st.textContent = 'ошибка: ' + e.message; }
         finally { btn.disabled = false; }
       });
     }
-    $('pt-run').addEventListener('click', async () => {
-      $('pt-err').textContent = ''; $('pt-run').disabled = true; $('pt-info').innerHTML = '<span class="spin"></span>PDQL по всем открытым уязвимостям с патчем: до 5 минут';
+    const loadPatches = async preview => {
+      skipSnapshotRestore('patches');
+      $('pt-err').textContent = ''; $('pt-run').disabled = true; $('pt-expanded').disabled = true;
+      $('pt-info').innerHTML = `<span class="spin"></span>${preview ? 'Загружаем первые 50 групп' : 'Загружаем расширенный список'}`;
       try {
-        const patches = await VR.patches({});
+        const patches = await VR.patches({ preview, priority: preview && $('pt-host-scope').value === 'priority', hostIds: preview ? undefined : state.patches?.hostIds });
         closePatch(); state.patches = patches;
         $('pt-info').textContent = `готово: ${fmt(state.patches.total.patches)} патчей`;
         snapSave('patches', { patches: state.patches, detail: null }); renderPatches(); updateReportButtons();
       } catch (e) { $('pt-err').textContent = e.message; $('pt-info').textContent = ''; }
-      $('pt-run').disabled = false;
-    });
+      $('pt-run').disabled = false; $('pt-expanded').disabled = false;
+    };
+    $('pt-run').addEventListener('click', () => loadPatches(true));
+    $('pt-expanded').addEventListener('click', () => loadPatches(false));
     $('pt-csv').addEventListener('click', () => { if (state.patches) download(`patches_${today()}.csv`, REPORTS.patches.csv(), 'text/csv;charset=utf-8'); });
     $('pt-pdql').addEventListener('click', () => { if (state.patches) navigator.clipboard.writeText(state.patches.pdql).catch(() => {}); $('pt-info').textContent = 'PDQL скопирован'; });
 
     // Риск активов
+    const tableScopeNote = (truncated, limit) => truncated ? `Достигнут лимит выборки (${fmt(limit)} строк). Показатели и отчёт рассчитаны по загруженным данным.` : '';
     const renderAssets = () => {
       const d = state.assetRisk; if (!d) return;
       const imp = $('a-imp').value, top = parseInt($('a-top').value) || 50;
       const list = d.assets.filter(a => !imp || a.imp === imp).slice(0, top);
-      const maxRisk = Math.max(1, ...list.map(a => a.risk));
       const impName = { H: 'высокая', M: 'средняя', L: 'низкая', ND: 'не задана' };
       const colors = { 'трендовые': 'var(--kbq-background-error, #d23c3c)', 'critical': 'var(--kbq-background-warning, #f0883e)', 'эксплойт': '#b86e00', 'важные': '#6f42c1', 'high': '#c7a200', 'прочие': 'var(--kbq-background-contrast-fade, #9aa1b1)' };
       const zoneRuS = { critical: 'критическая', high: 'высокая', medium: 'средняя', low: 'низкая' };
@@ -1549,7 +1904,10 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
       const zoneRu = { critical: 'критическая (700+)', high: 'высокая (500-699)', medium: 'средняя (300-499)', low: 'низкая (до 300)' };
       const aggTable = (title, rowsArr, keyName, keyFn) => `<div class="box"><h3>${title}</h3><table><tr><th>${keyName}</th><th>активов</th><th>средний риск</th><th>max риск</th><th>трендовых</th></tr>${rowsArr.slice(0, 12).map(b => `<tr><td>${keyFn ? keyFn(b.key) : esc(b.key)}</td><td class="n">${fmt(b.n)}</td><td class="n"><b>${b.avg}</b></td><td class="n">${b.max}</td><td class="n">${fmt(b.trend)}</td></tr>`).join('')}</table></div>`;
       const zoneCards = ['critical', 'high', 'medium', 'low'].map(z => { const b = d.byZone.find(x => x.key === z) || { n: 0 }; return `<div class="kpi ${z === 'critical' ? 'bad' : z === 'high' ? 'warn' : z === 'low' ? 'ok' : ''}"><div class="v">${fmt(b.n)}</div><div class="l">${zoneRu[z]}</div></div>`; }).join('');
-      $('a-out').innerHTML = `<div class="box"><h3>Зоны риска</h3><div class="kpis">${zoneCards}</div>${d.truncated ? '<div class="note">Показаны первые 1000 узлов по PDQL.</div>' : ''}</div>
+      const significance = d.importance ? `, значимость: ${impName[d.importance]}` : '';
+      const recalc = typeof d.importance === 'string' && imp !== d.importance ? ' Нажмите «Рассчитать» для выборки по выбранной значимости.' : '';
+      const scope = d.limit ? `Риск рассчитан для ${fmt(d.assets.length)} узлов с открытыми уязвимостями из ${fmt(d.candidates)} кандидатов по интегральной уязвимости MaxPatrol (до ${fmt(d.limit)} кандидатов${significance}).${recalc}` : '';
+      $('a-out').innerHTML = `<div class="box"><h3>Зоны риска по выборке</h3><div class="kpis">${zoneCards}</div>${scope ? `<div class="note">${esc(scope)}</div>` : ''}</div>
         <div class="two">${aggTable('По значимости', d.byImp, 'значимость', k => esc(impName[k] || k))}${aggTable('По типу актива', d.byType, 'тип')}</div>
         <div class="two">${aggTable('По операционной системе', d.byOs, 'ОС')}<div class="box"><h3>Как читать</h3><div class="muted">Средний риск по группе показывает, где процесс отстает: старые ОС, серверы без патч-менеджмента, рабочие станции без значимости. Зона «критическая» требует немедленной реакции: там трендовые и эксплуатируемые уязвимости на важных узлах. Колонка «ФСТЭК» показывает уровень худшей уязвимости узла по методике оценки критичности; значимость актива входит в расчет.</div></div></div>
         <div class="box"><h3>Топ активов по риску</h3><div class="muted">Компоненты: <span style="color:#4d94ff">■</span> экспозиция (E, до ${d.weights.E}), <span style="color:#ffb433">■</span> опасность CVSS (V, до ${d.weights.V}), <span style="color:#fc4d36">■</span> угроза (T, до ${d.weights.T}), <span style="color:#a06fff">■</span> ФСТЭК (F, до ${d.weights.F}). Риск = (E + V + T + F) x контекст; точные значения в подсказке к столбикам, причины в подсказке к риску, полностью в CSV.${d.kevChecked ? ` KEV проверен по ${fmt(d.kevChecked)} CVE.` : ' Колонка KEV заполняется кнопкой «Уточнить по KEV».'}</div>${tfilter('фильтр: узел, ОС, значимость, зона')}<div class="scroll" style="max-height:640px"><table><tr><th>узел (карточка)</th><th>ОС</th><th>значимость</th><th class="n">риск</th><th>зона</th><th>ФСТЭК</th><th>компоненты</th><th class="n">открыто</th><th class="n">critical</th><th class="n">high</th><th class="n">трендовых</th><th class="n">эксплойт</th><th class="n">KEV</th><th></th></tr>${rows}</table></div></div>
@@ -1557,14 +1915,48 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
       bindFilters($('a-out'));
       sh.querySelectorAll('#a-out [data-asset]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); showDrill($('a-drill'), `Открытые уязвимости: ${a.dataset.host}`, VR.drillPdql('asset', a.dataset.asset)); }));
     };
-    $('a-run').addEventListener('click', async () => {
-      $('a-err').textContent = ''; $('a-run').disabled = true; $('a-info').innerHTML = '<span class="spin"></span>PDQL по всем узлам, до 5 минут на большой базе';
-      try { const s = await VR.ext('settings-get').catch(() => ({})); state.assetRisk = await VR.assetRisk({ limit: 1000, weights: s.riskWeights || null }); $('a-info').textContent = `узлов: ${state.assetRisk.assets.length}`; ['a-csv', 'a-kev', 'a-tags'].forEach(i => { $(i).disabled = false; }); snapSave('assetRisk', state.assetRisk); renderAssets(); updateReportButtons(); }
+    const loadAssets = async limit => {
+      skipSnapshotRestore('assets');
+      const importance = $('a-imp').value;
+      $('a-err').textContent = ''; ['a-run', 'a-depth', 'a-kev', 'a-tags'].forEach(id => { $(id).disabled = true; });
+      $('a-info').innerHTML = `<span class="spin"></span>Расчёт для ${fmt(limit)} кандидатов`;
+      try {
+        const s = state.sla || await VR.ext('settings-get');
+        state.assetRisk = await VR.assetRisk({
+          limit, importance, weights: s.riskWeights || null,
+          onCandidates: count => { $('a-info').innerHTML = `<span class="spin"></span>Выбрано ${fmt(count)} активов. Считаем риск`; },
+        });
+        $('a-info').textContent = `рассчитано узлов: ${fmt(state.assetRisk.assets.length)}`;
+        $('a-csv').disabled = false;
+        snapSave('assetRisk', state.assetRisk); renderAssets(); updateReportButtons();
+      }
       catch (e) { $('a-err').textContent = e.message; $('a-info').textContent = ''; }
-      $('a-run').disabled = false;
-    });
+      finally {
+        ['a-run', 'a-depth'].forEach(id => { $(id).disabled = false; });
+        ['a-kev', 'a-tags'].forEach(id => { $(id).disabled = !state.assetRisk?.assets.length; });
+      }
+    };
+    $('a-run').addEventListener('click', () => loadAssets(Number($('a-depth').value) || 10));
     $('a-imp').addEventListener('change', renderAssets); $('a-top').addEventListener('change', renderAssets);
-    $('a-kev').addEventListener('click', async () => { if (!state.assetRisk) return; $('a-kev').disabled = true; $('a-info').innerHTML = '<span class="spin"></span>CVE с эксплойтом по каталогу KEV'; try { await VR.assetRiskKev(state.assetRisk, { limit: 300 }); $('a-info').textContent = `KEV проверен по ${fmt(state.assetRisk.kevChecked || 0)} CVE`; snapSave('assetRisk', state.assetRisk); renderAssets(); } catch (e) { $('a-err').textContent = e.message; } $('a-kev').disabled = false; });
+    $('a-kev').addEventListener('click', async () => {
+      if (!state.assetRisk) return;
+      $('a-err').textContent = '';
+      ['a-run', 'a-depth', 'a-kev', 'a-tags'].forEach(id => { $(id).disabled = true; });
+      $('a-info').innerHTML = '<span class="spin"></span>CVE с эксплойтом по каталогу KEV';
+      try {
+        const risk = state.assetRisk;
+        await VR.assetRiskKev(risk, { limit: 300 });
+        const note = risk.kevError ? `Использован сохранённый каталог: ${risk.kevError}` : '';
+        $('a-info').textContent = [`KEV проверен по ${fmt(risk.kevChecked || 0)} CVE.`, risk.kevTruncated ? 'Выборка обрезана серверным лимитом.' : '', note].filter(Boolean).join(' ');
+        snapSave('assetRisk', risk);
+        renderAssets();
+      } catch (e) {
+        $('a-info').textContent = '';
+        $('a-err').textContent = e.message;
+      } finally {
+        ['a-run', 'a-depth', 'a-kev', 'a-tags'].forEach(id => { $(id).disabled = false; });
+      }
+    });
     $('a-tags').addEventListener('click', async () => { if (!state.assetRisk) return; const z = state.assetRisk.byZone; if (!confirm(`Поставить теги auto:risk-critical / high / medium / low на ${fmt(state.assetRisk.assets.length)} активов по зонам риска? Старые теги зон снимаются.`)) return; $('a-tags').disabled = true; $('a-info').innerHTML = '<span class="spin"></span>теги зон'; try { const r = await VR.applyRiskTags(state.assetRisk, { onProgress: n => { $('a-info').innerHTML = `<span class="spin"></span>теги: ${n}`; } }); $('a-info').textContent = 'теги зон: ' + r.map(x => `${x.zone} ${fmt(x.count)}`).join(', '); } catch (e) { $('a-err').textContent = e.message; } $('a-tags').disabled = false; });
     $('a-csv').addEventListener('click', () => { if (state.assetRisk) download(`asset_risk_${today()}.csv`, REPORTS.assets.csv(), 'text/csv;charset=utf-8'); });
 
@@ -1573,57 +1965,74 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
     const renderExcl = () => {
         const d = state.excl; if (!d) return;
         $('x-csv').disabled = false;
+      $('x-more').hidden = !d.truncated || (d.limit || 50) >= 5000;
         const reasonRows = d.byReason.map(r => `<tr><td>${esc(REASON[r.reason] || r.reason)}</td><td class="n">${fmt(r.n)}</td><td class="n">${fmt(r.trend)}</td><td class="n">${fmt(r.expl)}</td><td class="n">${fmt(r.highImp)}</td><td class="n">${fmt(r.noNote)}</td></tr>`).join('');
-        const riskyRows = d.groups.filter(g => g.trend || g.expl || g.score >= 9).slice(0, 60).map(g => `<tr class="click" data-key="${esc(g.key)}"><td class="ell" title="${esc(g.name)}">${plink(VR.vulnGuid(g.ids?.[0]), g.cve || g.name)}</td><td class="n">${g.score}</td><td class="n">${fmt(g.n)}</td><td class="n">${fmt(g.hosts)}</td><td>${g.trend ? '<span class="badge tag trend">trend</span>' : ''}${g.expl ? '<span class="badge tag hot">expl</span>' : ''}</td><td><button class="btn x-return" data-key="${esc(g.key)}">Вернуть в работу</button></td></tr>`).join('');
-        $('x-out').innerHTML = `<div class="box"><h3>По причинам</h3><table><tr><th>причина</th><th>исключено</th><th>трендовых</th><th>с эксплойтом</th><th>на важных активах</th><th>без комментария</th></tr>${reasonRows}</table></div>
-          <div class="box"><h3>Сомнительные исключения (пересмотреть)</h3><div class="muted">Трендовые, с публичным эксплойтом или CVSS 9+. Кнопка возвращает все экземпляры в статус «Новая» (команда SwitchToNewStateCommand).</div>${tfilter('фильтр по CVE или названию')}<div class="scroll"><table><tr><th>CVE / уязвимость (паспорт)</th><th>CVSS</th><th>экземпляров</th><th>узлов</th><th>сигналы</th><th></th></tr>${riskyRows || '<tr><td colspan=6 class="muted">нет</td></tr>'}</table></div></div>`;
+        const riskyRows = d.groups.filter(g => g.risky ?? (g.trend || g.expl || g.score >= 9)).slice(0, 50).map(g => `<tr class="click" data-key="${esc(g.key)}"><td class="ell" title="${esc(g.name)}">${plink(VR.vulnGuid(g.ids?.[0]), g.cve || g.name)}</td><td class="n">${g.score}</td><td class="n">${fmt(g.n)}</td><td class="n">${fmt(g.hosts)}</td><td>${g.trend ? '<span class="badge tag trend">trend</span>' : ''}${g.expl ? '<span class="badge tag hot">expl</span>' : ''}</td><td><button class="btn x-return" data-key="${esc(g.key)}">Вернуть в работу</button></td></tr>`).join('');
+        $('x-out').innerHTML = `<div class="box"><h3>По причинам</h3>${d.truncated ? `<div class="note">${esc(tableScopeNote(true, d.limit || 5000))}</div>` : ''}<table><tr><th>причина</th><th>исключено</th><th>трендовых</th><th>с эксплойтом</th><th>на важных активах</th><th>без комментария</th></tr>${reasonRows}</table></div>
+          <div class="box"><h3>Сомнительные исключения (пересмотреть)</h3><div class="muted">Кнопка меняет статус на «Новая» только у загруженных экземпляров группы.</div>${tfilter('фильтр по CVE или названию')}<div class="scroll"><table><tr><th>CVE / уязвимость (паспорт)</th><th>CVSS</th><th>экземпляров</th><th>узлов</th><th>сигналы</th><th></th></tr>${riskyRows || '<tr><td colspan=6 class="muted">нет в выборке</td></tr>'}</table></div></div>`;
         bindFilters($('x-out'));
         sh.querySelectorAll('#x-out .x-return').forEach(b => b.addEventListener('click', async e => {
           e.stopPropagation(); const g = d.groups.find(x => x.key === b.dataset.key); if (!g) return;
-          if (!confirm(`Вернуть ${g.ids.length} экземпляров «${g.cve || g.name}» из исключений в статус «Новая»?`)) return;
+          const ids = [...new Set((g.ids || []).filter(Boolean))];
+          if (!ids.length || !confirm(`Вернуть ${ids.length} загруженных экземпляров «${g.cve || g.name}» из исключений в статус «Новая»?`)) return;
           b.disabled = true; b.textContent = 'выполняется';
-          try { const r = await VR.changeStatus({ ids: g.ids, command: 'SwitchToNewStateCommand' }); b.textContent = `готово: ${fmt(r.succeed || 0)}/${fmt(r.total || g.ids.length)}`; }
+          try { const r = await VR.changeStatus({ ids, command: 'SwitchToNewStateCommand' }); b.textContent = r.done ? `готово: ${fmt(r.succeed || 0)}/${fmt(r.total || ids.length)}` : 'Проверьте статус операции в MaxPatrol'; }
           catch (err) { b.textContent = 'ошибка'; $('x-err').textContent = err.message; b.disabled = false; }
         }));
     };
-    $('x-run').addEventListener('click', async () => {
-      $('x-err').textContent = ''; $('x-run').disabled = true; $('x-info').innerHTML = '<span class="spin"></span>загрузка исключений';
+    const loadExclusions = async limit => {
+      skipSnapshotRestore('excl');
+      $('x-err').textContent = ''; $('x-run').disabled = true; $('x-more').disabled = true; $('x-info').innerHTML = '<span class="spin"></span>загрузка исключений';
       try {
-        const d = state.excl = await VR.exclusions({ limit: 5000 });
-        $('x-info').textContent = `исключено: ${fmt(d.total)}${d.truncated ? ' (первые 5000)' : ''}, сомнительных: ${fmt(d.risky.length)}`;
+        const d = state.excl = await VR.exclusions({ limit });
+        $('x-info').textContent = `загружено экземпляров: ${fmt(d.total)}, сомнительных: ${fmt(d.risky.length)}`;
         snapSave('excl', d); renderExcl(); updateReportButtons();
       } catch (e) { $('x-err').textContent = e.message; $('x-info').textContent = ''; }
-      $('x-run').disabled = false;
-    });
+      finally { $('x-run').disabled = false; $('x-more').disabled = false; }
+    };
+    $('x-run').addEventListener('click', () => loadExclusions(50));
+    $('x-more').addEventListener('click', () => loadExclusions(5000));
     $('x-csv').addEventListener('click', () => { if (state.excl) download(`exclusions_${today()}.csv`, REPORTS.excl.csv(), 'text/csv;charset=utf-8'); });
 
     // Проекты
     const renderProjects = () => {
         const d = state.projects; if (!d) return;
+        $('p-more').hidden = !d.truncated || (d.limit || 50) >= 2000;
         const rows = d.projects.map(p => `<tr class="click" data-tag="${esc(p.tag)}"><td><b>${esc(p.tag)}</b>${p.kind === 'jira' ? ' <span class="badge tag">Jira</span>' : ''}</td><td style="min-width:200px"><div class="prog"><div class="pbar"><i style="width:${p.progress}%"></i></div><span>${p.progress}%</span></div></td><td class="n">${fmt(p.total)}</td><td class="n">${fmt(p.fixed)}</td><td class="n">${fmt(p.excluded)}</td><td class="n">${fmt(p.open)}</td><td class="n">${fmt(p.hosts)}</td><td class="muted">${esc(Object.entries(p.byStatus).map(([k, v]) => (ST_RU[k] || k) + ' ' + fmt(v)).join(', '))}</td><td><button class="btn p-close" data-tag="${esc(p.tag)}" title="Снять метку со всех экземпляров: проект исчезнет из списка">Закрыть</button></td></tr>`).join('');
-        $('p-out').innerHTML = `<div class="box">${tfilter('фильтр по названию проекта')}<table><tr><th>проект (метка)</th><th>прогресс</th><th>всего</th><th>устранено</th><th>исключено</th><th>открыто</th><th>узлов</th><th>статусы</th><th></th></tr>${rows || '<tr><td colspan=8 class="muted">Меток на уязвимостях нет. Создайте задачу Jira из очереди (метка jira:KEY ставится автоматически) или поставьте метку proj:название в MaxPatrol.</td></tr>'}</table></div>`;
+        $('p-out').innerHTML = `<div class="box">${d.truncated ? `<div class="note">${esc(tableScopeNote(true, d.limit || 2000))}</div>` : ''}${tfilter('фильтр по названию проекта')}<table><tr><th>проект (метка)</th><th>прогресс</th><th>всего</th><th>устранено</th><th>исключено</th><th>открыто</th><th>узлов</th><th>статусы</th><th></th></tr>${rows || '<tr><td colspan=8 class="muted">Меток на уязвимостях нет. Создайте задачу Jira из очереди (метка jira:KEY ставится автоматически) или поставьте метку proj:название в MaxPatrol.</td></tr>'}</table></div>`;
         bindFilters($('p-out'));
-        sh.querySelectorAll('#p-out tr.click').forEach(tr => tr.addEventListener('click', () => showDrill($('p-drill'), `Проект ${tr.dataset.tag}: уязвимости и узлы`, VR.drillPdql('tag', tr.dataset.tag), { limit: 1000 })));
+        sh.querySelectorAll('#p-out tr.click').forEach(tr => tr.addEventListener('click', () => showDrill($('p-drill'), `Проект ${tr.dataset.tag}: уязвимости и узлы`, VR.drillPdql('tag', tr.dataset.tag))));
         sh.querySelectorAll('#p-out .p-close').forEach(b => b.addEventListener('click', async e => {
           e.stopPropagation(); const tag = b.dataset.tag;
           if (!confirm(`Закрыть проект ${tag}: снять метку со всех экземпляров? Статусы уязвимостей не меняются.`)) return;
           b.disabled = true; b.textContent = 'снимаем';
-          try { const sel = await VR.drill({ pdql: VR.drillPdql('tag', tag), limit: 20000 }); const ids = sel.items.map(i => i.Id).filter(Boolean); await VR.tagInstances(ids, tag, true); b.textContent = `снято с ${fmt(ids.length)}`; }
+          try {
+            const sel = await VR.drill({ pdql: VR.drillPdql('tag', tag), limit: 20000, fresh: true });
+            if (sel.truncated) throw new Error('В проекте больше экземпляров, чем можно получить за один запрос. Закройте проект через список активов MaxPatrol.');
+            const ids = [...new Set(sel.items.map(i => i.Id).filter(Boolean))];
+            if (ids.length) await VR.tagInstances(ids, tag, true);
+            b.textContent = `снято с ${fmt(ids.length)}`;
+          }
           catch (err) { b.textContent = 'ошибка'; b.disabled = false; $('p-err').textContent = err.message; }
         }));
     };
-    $('p-run').addEventListener('click', async () => {
-      $('p-err').textContent = ''; $('p-run').disabled = true; $('p-info').innerHTML = '<span class="spin"></span>';
+    const loadProjects = async (limit, prefix) => {
+      skipSnapshotRestore('proj');
+      $('p-err').textContent = ''; $('p-run').disabled = true; $('p-more').disabled = true; $('p-info').innerHTML = '<span class="spin"></span>';
       try {
-        const d = state.projects = await VR.projects({ prefix: $('p-prefix').value.trim() });
-        $('p-info').textContent = `проектов: ${d.projects.length}`;
-        snapSave('projects', d); renderProjects(); updateReportButtons();
+        const d = await VR.projects({ prefix, limit });
+        state.projects = { ...d, prefix };
+        $('p-info').textContent = `загружено проектов: ${fmt(d.projects.length)}`;
+        snapSave('projects', state.projects); renderProjects(); updateReportButtons();
       } catch (e) { $('p-err').textContent = e.message; $('p-info').textContent = ''; }
-      $('p-run').disabled = false;
-    });
+      finally { $('p-run').disabled = false; $('p-more').disabled = false; }
+    };
+    $('p-run').addEventListener('click', () => loadProjects(50, $('p-prefix').value.trim()));
+    $('p-more').addEventListener('click', () => loadProjects(2000, state.projects?.prefix ?? $('p-prefix').value.trim()));
 
     // Контейнеры и веб
-    const wRun = async (btn, fn) => { $('w-err').textContent = ''; btn.disabled = true; $('w-info').innerHTML = '<span class="spin"></span>PDQL'; try { await fn(); } catch (e) { $('w-err').textContent = e.message; $('w-info').textContent = ''; } btn.disabled = false; };
+    const cwButtons = ['w-images', 'w-imgq', 'w-web', 'w-more'];
+    const cwLimits = { images: 500, imgQueue: 500, web: 2000 };
     const IMG_COLS = [['Набор образов', 'image'], ['ID', 'id'], ['Уязвимостей', 'n'], ['Critical', 'crit'], ['High', 'high'], ['Max CVSS', 'maxScore']];
     const IMGQ_COLS = [['Образ', 'image'], ['Пакет', 'pkg'], ['Версия', 'ver'], ['Уязвимостей', 'n'], ['Critical', 'crit'], ['High', 'high'], ['Max CVSS', 'maxScore']];
     const WEB_COLS = [['Сайт', 'site'], ['Уязвимость', 'name'], ['CVE', 'cve'], ['CVSS', 'score'], ['Уровень', 'sev'], ['Статус', 'st'], ['Обнаружена', 'found']];
@@ -1637,106 +2046,189 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
       $('w-out').innerHTML = `<div class="box"><h3>Наборы образов</h3>${tfilter('фильтр по образу')}<table><tr><th>набор образов</th><th>открытых уязвимостей</th><th>critical</th><th>high</th><th>max CVSS</th></tr>${list.map(i => `<tr><td class="ell" title="${esc(i.image)}">${alink(i.id, i.image)}</td><td class="n">${fmt(i.n)}</td><td class="n">${fmt(i.crit)}</td><td class="n">${fmt(i.high)}</td><td class="n">${i.maxScore}</td></tr>`).join('') || '<tr><td colspan=5 class="muted">образов с открытыми уязвимостями нет</td></tr>'}</table></div>`;
       bindFilters($('w-out'));
     };
-    $('w-images').addEventListener('click', () => wRun($('w-images'), async () => {
-      const list = await VR.imageSummary(); $('w-info').textContent = `образов с открытыми уязвимостями: ${list.length}`;
-      state.cw = { kind: 'images', data: list }; snapSave('cw', state.cw); renderImages(list); updateReportButtons();
-    }));
+    async function loadImageDetail(cw, box, g, limit) {
+      const pending = { loading: true, soft: g.pkg, ver: g.ver };
+      cw.detail = pending;
+      box.innerHTML = '<div class="box"><span class="spin"></span>детали</div>';
+      try {
+        const d = await VR.queueDetail({ scope: 'images', soft: g.pkg, ver: g.ver, pkg: g.pkg, imageId: g.imageId, image: g.image, limit });
+        if (state.cw !== cw || cw.detail !== pending || !box.isConnected) return;
+        cw.detail = d;
+        box.innerHTML = `<div class="box drill"><h3>${esc(g.pkg)} ${esc(g.ver)}<button aria-label="Закрыть выборку" class="x">×</button></h3><div class="muted">${fmt(d.rows)} экземпляров, ${d.cves.length} CVE, ${d.hosts.length} наборов образов. ${esc(tableScopeNote(d.truncated, limit))}</div>${d.truncated && limit < 20000 ? '<button type="button" class="btn w-detail-more">Загрузить расширенную выборку</button>' : ''}<div class="two"><div class="scroll"><table><tr><th>CVE (паспорт)</th><th>CVSS</th><th>экземпляров</th></tr>${d.cves.slice(0, 100).map(c => `<tr><td>${plink(c.vulnId, c.cve)}</td><td class="n">${c.score}</td><td class="n">${fmt(c.n)}</td></tr>`).join('')}</table></div><div class="scroll"><table><tr><th>набор образов</th><th>уязвимостей</th></tr>${d.hosts.slice(0, 100).map(h => `<tr><td class="ell">${alink(h.id, h.host)}</td><td class="n">${fmt(h.n)}</td></tr>`).join('')}</table></div></div></div>`;
+        box.querySelector('.x').addEventListener('click', () => { delete cw.detail; box.innerHTML = ''; });
+        box.querySelector('.w-detail-more')?.addEventListener('click', () => loadImageDetail(cw, box, g, 20000));
+      } catch (e) {
+        if (state.cw !== cw || cw.detail !== pending || !box.isConnected) return;
+        cw.detail = { error: e.message };
+        box.innerHTML = `<div class="err">${esc(e.message)}</div>`;
+      }
+    }
     const renderImgQueue = q => {
       $('w-csv').disabled = false; state.wCsv = () => download(`image_packages_${today()}.csv`, REPORTS.cw.csv(), 'text/csv;charset=utf-8');
       $('w-out').innerHTML = `<div class="box"><h3>Очередь по пакетам образов</h3><div class="muted">Пакет и версия внутри образа: обновление базового образа или пакета в Dockerfile закрывает всю группу. Клик по строке показывает CVE.</div>${tfilter('фильтр: образ, пакет')}<div class="scroll" style="max-height:520px"><table><tr><th>образ</th><th>пакет</th><th>версия</th><th>уязвимостей</th><th>critical</th><th>high</th><th>max CVSS</th></tr>${q.groups.map((g, i) => `<tr class="click" data-i="${i}"><td class="ell" title="${esc(g.image || '')}">${esc(g.image || '')}</td><td class="ell">${esc(g.pkg || '')}</td><td class="ver">${esc(g.ver)}</td><td class="n">${fmt(g.n)}</td><td class="n">${fmt(g.crit)}</td><td class="n">${fmt(g.high)}</td><td class="n">${g.maxScore}</td></tr>`).join('') || '<tr><td colspan=7 class="muted">пусто</td></tr>'}</table></div></div><div id="w-drill"></div>`;
       bindFilters($('w-out'));
-      sh.querySelectorAll('#w-out tr.click').forEach(tr => tr.addEventListener('click', async () => {
-        const g = q.groups[parseInt(tr.dataset.i)]; const box = $('w-drill'), cw = state.cw, pending = { loading: true, soft: g.pkg, ver: g.ver }; cw.detail = pending; box.innerHTML = '<div class="box"><span class="spin"></span>детали</div>';
-        try { const d = await VR.queueDetail({ scope: 'images', soft: g.pkg, ver: g.ver, pkg: g.pkg }); if (state.cw !== cw || cw.detail !== pending || !box.isConnected) return; cw.detail = d; box.innerHTML = `<div class="box drill"><h3>${esc(g.pkg)} ${esc(g.ver)}<button aria-label="Закрыть выборку" class="x">×</button></h3><div class="muted">${fmt(d.rows)} экземпляров, ${d.cves.length} CVE, ${d.hosts.length} наборов образов</div><div class="two"><div class="scroll"><table><tr><th>CVE (паспорт)</th><th>CVSS</th><th>экземпляров</th></tr>${d.cves.slice(0, 100).map(c => `<tr><td>${plink(c.vulnId, c.cve)}</td><td class="n">${c.score}</td><td class="n">${fmt(c.n)}</td></tr>`).join('')}</table></div><div class="scroll"><table><tr><th>набор образов</th><th>уязвимостей</th></tr>${d.hosts.slice(0, 100).map(h => `<tr><td class="ell">${alink(h.id, h.host)}</td><td class="n">${fmt(h.n)}</td></tr>`).join('')}</table></div></div></div>`; box.querySelector('.x').addEventListener('click', () => { delete cw.detail; box.innerHTML = ''; }); }
-        catch (e) { if (state.cw !== cw || cw.detail !== pending || !box.isConnected) return; cw.detail = { error: e.message }; box.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+      sh.querySelectorAll('#w-out tr.click').forEach(tr => tr.addEventListener('click', () => {
+        const group = q.groups[Number(tr.dataset.i)];
+        return loadImageDetail(state.cw, $('w-drill'), group, 50);
       }));
     };
-    $('w-imgq').addEventListener('click', () => wRun($('w-imgq'), async () => {
-      const q = await VR.queue({ scope: 'images', minScore: $('w-min').value, limit: 500 }); $('w-info').textContent = `групп (образ + пакет + версия): ${q.totalGroups}`;
-      state.cw = { kind: 'imgQueue', data: q }; snapSave('cw', state.cw); renderImgQueue(q); updateReportButtons();
-    }));
     const renderWeb = w => {
       $('w-csv').disabled = false; state.wCsv = () => download(`web_vulns_${today()}.csv`, REPORTS.cw.csv(), 'text/csv;charset=utf-8');
-      $('w-out').innerHTML = `<div class="box"><h3>Веб-сайты</h3>${w.sites.length ? '' : '<div class="muted">Активов типа WebSite с открытыми уязвимостями нет: веб-сканирование (PT BlackBox или профиль веб-аудита) в этой системе не выполнялось.</div>'}<table><tr><th>сайт</th><th>открытых</th><th>critical</th><th>high</th><th>max CVSS</th></tr>${w.sites.map(s => `<tr><td>${esc(s.site)}</td><td class="n">${fmt(s.n)}</td><td class="n">${fmt(s.crit)}</td><td class="n">${fmt(s.high)}</td><td class="n">${s.maxScore}</td></tr>`).join('')}</table></div>
+      $('w-out').innerHTML = `<div class="box"><h3>Веб-сайты по выборке</h3>${w.sites.length ? '' : '<div class="muted">Открытых уязвимостей веб-сайтов в выборке нет.</div>'}<table><tr><th>сайт</th><th>открытых</th><th>critical</th><th>high</th><th>max CVSS</th></tr>${w.sites.map(s => `<tr><td>${esc(s.site)}</td><td class="n">${fmt(s.n)}</td><td class="n">${fmt(s.crit)}</td><td class="n">${fmt(s.high)}</td><td class="n">${s.maxScore}</td></tr>`).join('')}</table></div>
         ${w.items.length ? `<div class="box"><h3>Уязвимости веб-сайтов</h3>${tfilter('фильтр: сайт, уязвимость, CVE')}<div class="scroll" style="max-height:520px"><table><tr><th>сайт</th><th>уязвимость (паспорт)</th><th>CVE</th><th>CVSS</th><th>уровень</th><th>статус</th><th>обнаружена</th></tr>${w.items.slice(0, 1000).map(i => `<tr><td class="ell">${esc(i.site)}</td><td class="ell" title="${esc(i.name)}">${plink(i.vulnId, i.name)}</td><td>${esc(i.cve || '')}</td><td class="n">${i.score}</td><td>${esc(SEV_RU[i.sev] || i.sev)}</td><td>${esc(ST_RU[i.st] || i.st)}</td><td class="n">${esc(VR.fmtDate(i.found))}</td></tr>`).join('')}</table></div></div>` : ''}`;
       bindFilters($('w-out'));
     };
-    $('w-web').addEventListener('click', () => wRun($('w-web'), async () => {
-      const w = await VR.webVulns({}); $('w-info').textContent = `веб-сайтов с открытыми уязвимостями: ${w.sites.length}, экземпляров ${fmt(w.items.length)}`;
-      state.cw = { kind: 'web', data: w }; snapSave('cw', state.cw); renderWeb(w); updateReportButtons();
-    }));
-    const renderCw = () => { const c = state.cw; if (!c) return; ({ images: renderImages, imgQueue: renderImgQueue, web: renderWeb })[c.kind]?.(c.data); };
+    const cwScope = c => {
+      const limit = c.limit || cwLimits[c.kind];
+      return tableScopeNote(c.truncated ?? (c.kind === 'images' ? c.data.length >= limit : c.data.truncated), limit);
+    };
+    const renderCw = () => {
+      const c = state.cw; if (!c) return;
+      $('w-more').hidden = !cwScope(c) || (c.limit || cwLimits[c.kind]) >= cwLimits[c.kind];
+      ({ images: renderImages, imgQueue: renderImgQueue, web: renderWeb })[c.kind]?.(c.data);
+      const note = cwScope(c);
+      if (note) $('w-out').insertAdjacentHTML('afterbegin', `<div class="note">${esc(note)}</div>`);
+    };
+    const loadCw = async (kind, limit, minScore = $('w-min').value) => {
+      skipSnapshotRestore('cw');
+      cwButtons.forEach(id => { $(id).disabled = true; });
+      $('w-err').textContent = ''; $('w-info').innerHTML = '<span class="spin"></span>Загрузка';
+      try {
+        const requests = {
+          images: () => VR.imageSummary({ limit }),
+          imgQueue: () => VR.queue({ scope: 'images', minScore, limit }),
+          web: () => VR.webVulns({ limit }),
+        };
+        const data = await requests[kind]();
+        const count = W_SPEC[kind].rows(data).length;
+        state.cw = { kind, data, limit, minScore, truncated: count >= limit || !!data.truncated };
+        $('w-info').textContent = `загружено строк: ${fmt(count)}`;
+        snapSave('cw', state.cw); renderCw(); updateReportButtons();
+      } catch (e) { $('w-err').textContent = e.message; $('w-info').textContent = ''; }
+      finally { cwButtons.forEach(id => { $(id).disabled = false; }); }
+    };
+    const cwTabs = { 'w-images': 'images', 'w-imgq': 'imgQueue', 'w-web': 'web' };
+    Object.entries(cwTabs).forEach(([id, kind]) => $(id).addEventListener('click', () => loadCw(kind, 50)));
+    $('w-more').addEventListener('click', () => {
+      const c = state.cw;
+      if (c) return loadCw(c.kind, cwLimits[c.kind], c.minScore);
+    });
     $('w-csv').addEventListener('click', () => { if (state.wCsv) state.wCsv(); });
 
     // Инвентаризация: авто-теги
     const renderRules = () => { const all = VR.autoTagRules(); const groups = [...new Set(all.map(r => r.group || 'Прочее'))]; $('i-rules').innerHTML = groups.map(g => `<h4>${esc(g)}</h4><div class="grp">${all.map((r, i) => r.group === g ? `<label><input type="checkbox" class="i-rule" data-i="${i}" ${['Платформа', 'Роль', 'Гигиена'].includes(g) ? 'checked' : ''}><span><b>${esc(r.name)}</b> ${esc(r.title)}<code>${esc(r.pdql)}</code></span></label>` : '').join('')}</div>`).join('') + '<div class="muted">Правила по угрозе и срокам зависят от текущего состояния уязвимостей: применяйте их заново после сканирования. Старые теги остаются на активах, которые уже не подходят под правило: снимите их кнопкой «Удалить все auto:*» и примените правила снова. Теги зон риска ставятся во вкладке «Риск активов».</div>'; };
     renderRules();
-    const iRun = async (btn, fn) => { $('i-err').textContent = ''; btn.disabled = true; try { await fn(); } catch (e) { $('i-err').textContent = e.message; $('i-info').textContent = ''; } btn.disabled = false; };
-    const showResults = (title, res, fromSnap) => { if (!fromSnap) { state.inv = { kind: 'results', title, data: res }; snapSave('inv', state.inv); updateReportButtons(); } $('i-out').innerHTML = `<div class="box"><h3>${esc(title)}</h3><table><tr><th>тег / правило</th><th>результат</th></tr>${res.map(r => `<tr><td>${esc(r.rule || r.tag)}</td><td>${r.ok ? '<span class="badge tag" style="background:#d9f2e2;color:#1b8f4a">выполнено</span>' + (r.count != null ? ` <span class="muted">${fmt(r.count)} активов${r.failed ? ', ошибок ' + fmt(r.failed) : ''}</span>` : '') + (r.hasMatches === false ? ' <span class="muted">(выборка пустая)</span>' : '') : '<span class="badge tag hot">ошибка</span> ' + esc(r.error || '')}</td></tr>`).join('')}</table><div class="muted">Теги назначены точечно каждому активу выборки: сразу видны в списке активов и в PDQL (<b>Host.@Tags.Item = "имя"</b>).</div></div>`; };
-    $('i-apply').addEventListener('click', () => iRun($('i-apply'), async () => {
+    const inventoryButtons = ['i-apply', 'i-add', 'i-remove', 'i-cover', 'i-tags', 'i-more'];
+    const iRun = async fn => {
+      $('i-err').textContent = '';
+      inventoryButtons.forEach(id => { $(id).disabled = true; });
+      try { await fn(); } catch (e) { $('i-err').textContent = e.message; $('i-info').textContent = ''; }
+      finally { inventoryButtons.forEach(id => { $(id).disabled = false; }); }
+    };
+    const showResults = (title, res, fromSnap) => { $('i-more').hidden = true; if (!fromSnap) { state.inv = { kind: 'results', title, data: res }; snapSave('inv', state.inv); updateReportButtons(); } $('i-out').innerHTML = `<div class="box"><h3>${esc(title)}</h3><table><tr><th>тег / правило</th><th>результат</th></tr>${res.map(r => `<tr><td>${esc(r.rule || r.tag)}</td><td>${r.ok ? '<span class="badge tag" style="background:#d9f2e2;color:#1b8f4a">выполнено</span>' + (r.count != null ? ` <span class="muted">${fmt(r.count)} активов${r.failed ? ', ошибок ' + fmt(r.failed) : ''}${r.truncated ? ', достигнут лимит выборки' : ''}</span>` : '') + (r.hasMatches === false ? ' <span class="muted">(выборка пустая)</span>' : '') : '<span class="badge tag hot">ошибка</span> ' + esc(r.error || '')}</td></tr>`).join('')}</table><div class="muted">Теги назначены точечно каждому активу выборки: сразу видны в списке активов и в PDQL (<b>Host.@Tags.Item = "имя"</b>).</div></div>`; };
+    $('i-apply').addEventListener('click', () => iRun(async () => {
       const all = VR.autoTagRules(); const rules = [...sh.querySelectorAll('.i-rule:checked')].map(c => all[parseInt(c.dataset.i)]);
       if (!rules.length) throw new Error('Отметьте хотя бы одно правило');
       if (!confirm(`Создать ${rules.length} тегов и назначить их активам по PDQL-выборкам?`)) return;
+      skipSnapshotRestore('inv');
       $('i-info').innerHTML = '<span class="spin"></span>0 из ' + rules.length;
       const res = await VR.applyAutoTags({ rules, onProgress: n => { $('i-info').innerHTML = `<span class="spin"></span>правило ${n} из ${rules.length}`; } });
       $('i-info').textContent = `готово: ${res.filter(r => r.ok).length} из ${res.length}`; showResults('Применение правил', res);
     }));
-    $('i-add').addEventListener('click', () => iRun($('i-add'), async () => {
+    $('i-add').addEventListener('click', () => iRun(async () => {
       const name = $('i-name').value.trim(), pdql = $('i-pdql').value.trim();
       if (!name || !pdql) throw new Error('Укажите имя тега и PDQL с select(@Host)');
+      skipSnapshotRestore('inv');
       $('i-info').innerHTML = '<span class="spin"></span>';
       const res = await VR.applyAutoTags({ rules: [{ name, color: 'grey', title: 'свое правило', pdql }] });
       $('i-info').textContent = res[0].ok ? 'готово' : 'ошибка'; showResults('Свое правило', res);
     }));
-    $('i-remove').addEventListener('click', () => iRun($('i-remove'), async () => {
+    $('i-remove').addEventListener('click', () => iRun(async () => {
       const tags = (await VR.assetTags() || []).filter(t => String(t.name).startsWith('auto:'));
       if (!tags.length) { $('i-info').textContent = 'тегов auto:* нет'; return; }
       if (!confirm(`Снять с активов и удалить ${tags.length} тегов: ${tags.map(t => t.name).join(', ')}?`)) return;
+      skipSnapshotRestore('inv');
       $('i-info').innerHTML = '<span class="spin"></span>удаление';
       const res = await VR.removeAutoTags({ prefix: 'auto:' }); $('i-info').textContent = `удалено ${res.filter(r => r.ok).length} из ${res.length}`; showResults('Удаление auto:*', res);
     }));
-    $('i-cover').addEventListener('click', () => iRun($('i-cover'), async () => {
-      $('i-info').innerHTML = '<span class="spin"></span>'; const cov = await VR.tagCoverage(); $('i-info').textContent = `тегов в использовании: ${cov.length}`;
-      state.inv = { kind: 'coverage', title: 'Покрытие активов тегами', data: cov }; snapSave('inv', state.inv); renderCoverage(cov); updateReportButtons();
-    }));
+    const loadCoverage = limit => iRun(async () => {
+      skipSnapshotRestore('inv');
+      $('i-info').innerHTML = '<span class="spin"></span>';
+      const cov = await VR.tagCoverage({ limit });
+      $('i-info').textContent = `загружено используемых тегов: ${fmt(cov.length)}`;
+      state.inv = { kind: 'coverage', title: 'Покрытие активов тегами', data: cov, limit, truncated: cov.length >= limit };
+      snapSave('inv', state.inv); renderCoverage(cov); updateReportButtons();
+    });
+    $('i-cover').addEventListener('click', () => loadCoverage(50));
     const renderCoverage = cov => {
-      $('i-out').innerHTML = `<div class="box"><h3>Покрытие активов тегами</h3>${tfilter('фильтр по тегу')}<table><tr><th>тег</th><th>активов</th><th></th></tr>${cov.map(c => `<tr><td>${esc(c.tag)}</td><td class="n">${fmt(c.n)}</td><td><a class="lnk" href="${esc(mpListUrl(`filter(Host.@Tags.Item = "${c.tag.replace(/"/g, '\\"')}") | select(@Host, Host.OsName, Host.@Importance)`))}">открыть в MaxPatrol</a></td></tr>`).join('') || '<tr><td colspan=3 class="muted">тегов на активах нет</td></tr>'}</table></div>`;
+      const { limit, truncated } = state.inv;
+      $('i-more').hidden = !truncated || limit >= 500;
+      $('i-more').textContent = 'Покрытие до 500 тегов';
+      $('i-out').innerHTML = `<div class="box"><h3>Покрытие активов тегами</h3>${truncated ? `<div class="note">${esc(tableScopeNote(truncated, limit))}</div>` : ''}${tfilter('фильтр по тегу')}<table><tr><th>тег</th><th>активов</th><th></th></tr>${cov.map(c => `<tr><td>${esc(c.tag)}</td><td class="n">${fmt(c.n)}</td><td><a class="lnk" href="${esc(mpListUrl(`filter(Host.@Tags.Item = "${c.tag.replace(/"/g, '\\"')}") | select(@Host, Host.OsName, Host.@Importance)`))}">открыть в MaxPatrol</a></td></tr>`).join('') || '<tr><td colspan=3 class="muted">тегов на активах нет</td></tr>'}</table></div>`;
       bindFilters($('i-out'));
     };
-    $('i-tags').addEventListener('click', () => iRun($('i-tags'), async () => {
+    $('i-tags').addEventListener('click', () => iRun(async () => {
+      skipSnapshotRestore('inv');
       const tags = await VR.assetTags() || []; $('i-info').textContent = `тегов в системе: ${tags.length}`;
       state.inv = { kind: 'tags', title: 'Теги активов', data: tags }; snapSave('inv', state.inv); renderTags(tags); updateReportButtons();
     }));
+    $('i-more').addEventListener('click', () => {
+      const c = state.inv;
+      if (c?.kind === 'coverage') return loadCoverage(500);
+      if (c?.kind === 'tags') { c.displayLimit = c.data.length; renderTags(c.data); }
+    });
     const renderTags = tags => {
-      $('i-out').innerHTML = `<div class="box"><h3>Теги активов</h3>${tfilter('фильтр по тегу')}<table><tr><th>тег</th><th>цвет</th><th>описание</th><th></th></tr>${tags.map(t => `<tr><td>${esc(t.name)}</td><td>${esc(t.color || '')}</td><td>${esc(t.description || '')}</td><td>${String(t.name).startsWith('auto:') ? `<button class="btn i-del" data-id="${esc(t.id)}" data-name="${esc(t.name)}">Удалить</button>` : ''}</td></tr>`).join('')}</table></div>`;
+      const shown = tags.slice(0, state.inv.displayLimit || 50);
+      $('i-more').hidden = tags.length === shown.length;
+      $('i-more').textContent = 'Показать все загруженные теги';
+      $('i-out').innerHTML = `<div class="box"><h3>Теги активов</h3>${tags.length > shown.length ? `<div class="note">Показано ${fmt(shown.length)} из ${fmt(tags.length)} загруженных тегов.</div>` : ''}${tfilter('фильтр по тегу')}<table><tr><th>тег</th><th>цвет</th><th>описание</th><th></th></tr>${shown.map(t => `<tr><td>${esc(t.name)}</td><td>${esc(t.color || '')}</td><td>${esc(t.description || '')}</td><td>${String(t.name).startsWith('auto:') ? `<button class="btn i-del" data-id="${esc(t.id)}" data-name="${esc(t.name)}">Удалить</button>` : ''}</td></tr>`).join('')}</table></div>`;
       bindFilters($('i-out'));
-      sh.querySelectorAll('#i-out .i-del').forEach(b => b.addEventListener('click', async () => { if (!confirm(`Снять с активов и удалить тег ${b.dataset.name}?`)) return; b.disabled = true; try { await VR.assignAssetTags({ pdql: `filter(Host.@Tags.Item = "${b.dataset.name.replace(/"/g, '\\"')}") | select(@Host)`, removeIds: [b.dataset.id] }); await VR.deleteAssetTag(b.dataset.id); const index = tags.findIndex(t => t.id === b.dataset.id); if (index >= 0) tags.splice(index, 1); if (state.inv?.data === tags) snapSave('inv', state.inv); b.closest('tr').remove(); } catch (e) { $('i-err').textContent = e.message; b.disabled = false; } }));
+      sh.querySelectorAll('#i-out .i-del').forEach(b => b.addEventListener('click', async () => { if (!confirm(`Снять с активов и удалить тег ${b.dataset.name}?`)) return; b.disabled = true; try { await VR.assignAssetTags({ pdql: `filter(Host.@Tags.Item = "${b.dataset.name.replace(/"/g, '\\"')}") | select(@Host)`, removeIds: [b.dataset.id] }); await VR.deleteAssetTag(b.dataset.id); const index = tags.findIndex(t => t.id === b.dataset.id); if (index >= 0) tags.splice(index, 1); if (state.inv?.data === tags) { snapSave('inv', state.inv); renderTags(tags); } } catch (e) { $('i-err').textContent = e.message; b.disabled = false; } }));
     };
     const renderInv = () => { const c = state.inv; if (!c) return; if (c.kind === 'results') showResults(c.title, c.data, true); else if (c.kind === 'coverage') renderCoverage(c.data); else if (c.kind === 'tags') renderTags(c.data); };
 
     // CVE
-    $('c-scan').addEventListener('click', () => { const c = scanPageCves(); $('c-cves').value = c.join(', '); $('c-scan-info').textContent = c.length ? `найдено: ${c.length}` : 'CVE на странице не найдены'; });
+    $('c-scan').addEventListener('click', () => { editedSnapshotFields.add('c-cves'); const c = scanPageCves(); $('c-cves').value = c.join(', '); $('c-scan-info').textContent = c.length ? `найдено: ${c.length}` : 'CVE на странице не найдены'; });
     $('c-run').addEventListener('click', async () => {
-      const cves = [...new Set(($('c-cves').value.match(CVE_RE) || []).map(x => x.toUpperCase()))];
+      const input = $('c-cves').value;
+      const cves = [...new Set((input.match(CVE_RE) || []).map(x => x.toUpperCase()))];
       $('c-err').textContent = '';
       if (!cves.length) { $('c-err').textContent = 'Укажите хотя бы один CVE'; return; }
+      skipSnapshotRestore('cve');
+      const skipNvd = $('c-skipnvd').checked;
+      const pendingCves = $('c-skipmp').checked ? [] : cves.slice(0, 10);
       $('c-run').disabled = true; $('c-info').innerHTML = `<span class="spin"></span>запрос по ${cves.length} CVE`;
       try {
-        // Экземпляры в MaxPatrol: по открытой карточке экземпляра, по открытому активу, иначе все экземпляры CVE
-        const pc = pageContext(); const mpCtx = {}, mp = {};
-        const skipMp = $('c-skipmp').checked;
-        if (!skipMp) $('c-info').innerHTML = `<span class="spin"></span>экземпляры в MaxPatrol по ${Math.min(cves.length, 10)} CVE`;
-        await Promise.all((skipMp ? [] : cves.slice(0, 10)).map(async cve => {
-          try {
-            const ctx = await VR.instanceContext({ cve, instanceId: pc.instanceId || undefined, assetId: !pc.instanceId && pc.assetId ? pc.assetId : undefined, limit: 50 });
-            mpCtx[cve] = ctx;
-            const s = ctx.instances.summary; if (s.total) mp[cve] = { score: s.maxScore, trend: s.trend > 0, exploit: s.expl > 0 };
-          } catch (e) { mpCtx[cve] = { error: e.message }; }
-        }));
-        $('c-info').innerHTML = `<span class="spin"></span>внешние источники по ${cves.length} CVE`;
-        const r = await VR.ext('enrich', { cves, skipNvd: $('c-skipnvd').checked, mp });
-        state.enrich = r; state.mpCtx = mpCtx; snapSave('cve', { enrich: r, text: $('c-cves').value, mpCtx });
+        const pc = pageContext();
+        const mpCtx = Object.fromEntries(pendingCves.map(cve => [cve, { pending: true }]));
+        const external = VR.ext('enrich', { cves, skipNvd });
+        let next = 0;
+        const loadInstances = async () => {
+          while (next < pendingCves.length) {
+            const cve = pendingCves[next++];
+            try {
+              mpCtx[cve] = await VR.instanceContext({ cve, instanceId: pc.instanceId || undefined, assetId: !pc.instanceId && pc.assetId ? pc.assetId : undefined, limit: 50 });
+            } catch (e) { mpCtx[cve] = { error: e.message }; }
+            if (state.mpCtx === mpCtx) mountMpBlocks(cve);
+          }
+        };
+        const instances = Promise.all(Array.from({ length: Math.min(3, pendingCves.length) }, loadInstances));
+        const r = await external;
+        state.enrich = r; state.mpCtx = mpCtx; state.cveText = input; cveSnap();
         renderCves(); updateReportButtons();
+        if (pendingCves.some(cve => mpCtx[cve].pending)) $('c-info').innerHTML = '<span class="spin"></span>Внешние данные готовы. Загружаем экземпляры MaxPatrol';
+        await instances;
+        const signals = {};
+        for (const cve of pendingCves) {
+          const s = mpCtx[cve].instances?.summary;
+          if (s?.total && r.results[cve]) signals[cve] = { ...r.results[cve], mp: { score: s.maxScore, trend: s.trend > 0, exploit: s.expl > 0 } };
+        }
+        if (Object.keys(signals).length) {
+          const verdicts = await VR.ext('cve-verdicts', { signals });
+          for (const [cve, judgement] of Object.entries(verdicts)) Object.assign(r.results[cve], { mp: signals[cve].mp, verdict: judgement });
+          renderCves();
+        }
+        cveSnap();
         const meta = r.meta || {};
         $('c-info').textContent = `готово: ${r.cves.length} CVE; KEV от ${meta.kevDate ? VR.fmtDate(meta.kevDate) : 'нет'}${meta.nvdSkipped ? '; NVD пропущено ' + meta.nvdSkipped + ' (лимит или недоступность источника)' : ''}${meta.bdu ? '; БДУ ' + fmt(meta.bdu.rows) + ' CVE' : '; БДУ не импортирована'}`;
       } catch (e) { $('c-err').textContent = e.message; }
@@ -1745,14 +2237,15 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
     });
     // ── Блок «В MaxPatrol» в карточке CVE: экземпляры, выбранный экземпляр, задача Jira ──
     const impRuS = { H: 'высокая', M: 'средняя', L: 'низкая', ND: 'не задана' };
-    const cveSnap = () => snapSave('cve', { enrich: state.enrich, text: $('c-cves').value, mpCtx: Object.fromEntries(Object.entries(state.mpCtx || {}).map(([cve, { loading, pendingId, ...ctx }]) => [cve, ctx])) });
+    const cveSnap = () => snapSave('cve', { enrich: state.enrich, text: state.cveText, mpCtx: Object.fromEntries(Object.entries(state.mpCtx || {}).filter(([, ctx]) => !ctx.pending).map(([cve, { loading, pendingId, ...ctx }]) => [cve, ctx])) });
     function mpBlockHtml(cve) {
       const c = state.mpCtx?.[cve]; if (!c) return '';
+      if (c.pending) return '<div class="muted" role="status">Загружаем экземпляры MaxPatrol…</div>';
       if (c.error) return `<div class="line muted">MaxPatrol: ${esc(c.error)}</div>`;
       const inst = c.instances, s = inst.summary, sel = c.selected;
       if (!s.total) return '<div class="line muted">В MaxPatrol экземпляров этой уязвимости нет.</div>';
       const head = `<div class="mp-h"><h4>В MaxPatrol VM</h4><div class="mp-signals">${s.trend ? '<span class="badge tag kev sm">Трендовая</span>' : ''}${s.expl ? '<span class="badge tag hot sm">Есть эксплойт</span>' : ''}${s.patch ? '<span class="badge tag sm"><span class="ttag green">Есть патч</span></span>' : ''}</div></div>
-        <div class="mp-summary"><div><b>${fmt(s.total)}</b><span>экземпляров на ${fmt(s.hosts)} узлах</span></div><div><b>${fmt(s.open)}</b><span>открытых</span></div><div><b>${esc(s.maxScore ?? '—')}</b><span>макс. оценка MP</span></div></div>${inst.truncated ? `<p class="note">Показаны первые ${fmt(inst.items.length)} экземпляров.</p>` : ''}`;
+        <div class="mp-summary"><div><b>${fmt(s.total)}</b><span>экземпляров на ${fmt(s.hosts)} узлах</span></div><div><b>${fmt(s.open)}</b><span>открытых</span></div><div><b>${esc(s.maxScore ?? '—')}</b><span>макс. оценка MP</span></div></div>${inst.truncated ? `<p class="note">Сводка по первым ${fmt(s.total)} экземплярам.</p>` : ''}`;
       const opts = inst.items.map(i => `<option value="${esc(i.id)}"${(c.loading ? c.pendingId === i.id : sel?.item.id === i.id) ? ' selected' : ''}>${esc(i.host)} · ${i.score} · ${esc(ST_RU[i.st] || i.st)}</option>`).join('');
       const pick = `<div class="mp-picker"><label for="mp-pick-${esc(cve)}">Экземпляр на активе</label><select id="mp-pick-${esc(cve)}" class="mp-pick" data-cve="${esc(cve)}"${c.loading ? ' disabled' : ''}><option value="" disabled${!sel && !c.loading ? ' selected' : ''}>Выберите актив…</option>${opts}</select>${c.pickedBy === 'instance' || c.pickedBy === 'asset' ? `<span class="muted">Выбран из открытой карточки ${c.pickedBy === 'instance' ? 'экземпляра' : 'актива'}</span>` : ''}<span class="muted" data-role="mp-st" role="status">${c.loading ? '<span class="spin" aria-hidden="true"></span>Загружаем детали экземпляра…' : ''}</span></div>`;
       if (c.loading) return head + pick;
@@ -1851,13 +2344,14 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
     const xpErr = (id, e) => { $(id).textContent = e && e.message ? e.message : String(e || ''); };
 
     // 1. Отчёт по учётным записям (ФСТЭК K21/K23)
-    $('xp-cred-run').addEventListener('click', async () => {
-      const b = $('xp-cred-run'); b.disabled = true; $('xp-cred-err').textContent = ''; $('xp-cred-rep').hidden = true;
+    async function loadCredentials(previewLimit) {
+      $('xp-cred-run').disabled = $('xp-cred-full').disabled = true;
+      $('xp-cred-err').textContent = ''; $('xp-cred-rep').hidden = true;
       try {
-        const data = await VR.auditCredentials({ onProgress: (d, n) => { $('xp-cred-info').innerHTML = `<span class="spin"></span>проверка ${d} из ${n}`; } });
+        const data = await VR.auditCredentials({ previewLimit, onProgress: (d, n) => { $('xp-cred-info').innerHTML = `<span class="spin"></span>проверка ${d} из ${n}`; } });
         state.xpCred = data;
         const s = data.summary;
-        $('xp-cred-info').textContent = `учётных записей ${fmt(s.accounts)} на ${fmt(s.hosts)} узлах; со значениями по умолчанию ${fmt(s.k23)}`;
+        $('xp-cred-info').textContent = `${previewLimit != null ? 'Предпросмотр: ' : ''}учётных записей ${fmt(s.accounts)} на ${fmt(s.hosts)} узлах; со значениями по умолчанию ${fmt(s.k23)}${data.incomplete ? '. Достигнут лимит выборки.' : ''}`;
         const svc = s.byService.map(r => `<tr><td>${esc(r.service)}</td><td class="n">${fmt(r.n)}</td></tr>`).join('');
         const prev = data.items.slice(0, 50).map(i => `<tr><td class="ell">${esc(i.host)}</td><td>${esc(i.service)}</td><td>${esc(i.login)}</td><td>${i.k23 ? '<b>по умолчанию</b>' : esc(i.reasons.join('; '))}</td></tr>`).join('');
         $('xp-cred-out').innerHTML = s.accounts
@@ -1867,70 +2361,132 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
         $('xp-cred-rep').hidden = s.accounts === 0;
         if (data.failed.length) $('xp-cred-err').textContent = `не удалось выгрузить проверок: ${data.failed.length} (${data.failed.map(f => f.service).join(', ')})`;
       } catch (e) { xpErr('xp-cred-err', e); $('xp-cred-info').textContent = ''; }
-      b.disabled = false;
-    });
+      $('xp-cred-run').disabled = $('xp-cred-full').disabled = false;
+    }
+    $('xp-cred-run').addEventListener('click', () => loadCredentials(50));
+    $('xp-cred-full').addEventListener('click', () => loadCredentials());
     const credSpec = () => makeSpec('Отчёт по учётным записям (ФСТЭК, показатели K21 и K23)',
       VR.credReportSections(state.xpCred, { showPasswords: $('xp-cred-show').checked, org: $('xp-cred-org').value.trim(), system: $('xp-cred-sys').value.trim(), executor: $('xp-cred-exe').value.trim() }),
-      'Пароли ' + ($('xp-cred-show').checked ? 'показаны открытым текстом по требованию регулятора.' : 'скрыты; включите «показывать пароли» перед выгрузкой, если отчёт нужен с паролями.'));
+      (state.xpCred.incomplete ? 'Включена ограниченная выборка. ' : '') + 'Пароли ' + ($('xp-cred-show').checked ? 'показаны открытым текстом по требованию регулятора.' : 'скрыты; включите «показывать пароли» перед выгрузкой, если отчёт нужен с паролями.'));
     $('xp-cred-html').addEventListener('click', () => { if (state.xpCred) download(`fstek_passwords_${today()}.html`, VR.reports.html(credSpec()), 'text/html;charset=utf-8'); });
     $('xp-cred-pdf').addEventListener('click', () => { if (state.xpCred) printHtml(VR.reports.html(credSpec()), `fstek_passwords_${today()}.html`); });
     $('xp-cred-csv').addEventListener('click', () => { if (state.xpCred) download(`fstek_passwords_${today()}.csv`, VR.reports.csv(credSpec()), 'text/csv;charset=utf-8'); });
 
     // 2. Сканирование по PDQL-выборке
-    let xpTasksLoaded = false;
-    const populateTasks = async () => {
-      if (xpTasksLoaded) return;
-      try {
-        const list = await VR.tasks();
-        $('xp-scan-task').innerHTML = '<option value="">выберите задачу-образец…</option>' + list.map(t => `<option value="${esc(t.id)}">${esc(t.name)} (${esc(t.module || t.profile || '')})</option>`).join('');
-        xpTasksLoaded = true;
-      } catch (e) { xpErr('xp-scan-err', e); }
+    const scanPdql = $('xp-scan-pdql'), scanFqdn = $('xp-scan-fqdn'), scanTask = $('xp-scan-task');
+    let taskListRequest, previewRequest, targetPreview, applyingTargets = false;
+    const scanInputs = () => ({ pdql: scanPdql.value.trim(), preferFqdn: scanFqdn.checked });
+    const sameScanInputs = inputs => inputs.pdql === scanPdql.value.trim() && inputs.preferFqdn === scanFqdn.checked;
+    const xpScanApplyState = () => {
+      const ok = !applyingTargets && !targetPreview?.truncated && targetPreview?.targets.length && sameScanInputs(targetPreview.inputs) && scanTask.value;
+      $('xp-scan-apply').disabled = $('xp-scan-run').disabled = !ok;
+      $('xp-scan-preview').disabled = applyingTargets || !!previewRequest;
+      $('xp-scan-full').disabled = applyingTargets || !!previewRequest;
+      scanPdql.disabled = scanFqdn.disabled = scanTask.disabled = applyingTargets;
     };
-    const xpScanApplyState = () => { const ok = !!(state.xpTargets && state.xpTargets.targets.length && $('xp-scan-task').value); $('xp-scan-apply').disabled = !ok; $('xp-scan-run').disabled = !ok; };
-    $('xp-scan-task').addEventListener('change', xpScanApplyState);
-    $('xp-scan-preview').addEventListener('click', async () => {
-      $('xp-scan-err').textContent = ''; const b = $('xp-scan-preview'); b.disabled = true; $('xp-scan-info').innerHTML = '<span class="spin"></span>выборка…';
-      try {
-        await populateTasks();
-        const r = await VR.pdqlTargets({ pdql: $('xp-scan-pdql').value, preferFqdn: $('xp-scan-fqdn').checked });
-        state.xpTargets = r;
-        $('xp-scan-info').textContent = `узлов ${fmt(r.hosts.length)}, уникальных целей ${fmt(r.targets.length)}${r.noTarget ? `, без адреса ${fmt(r.noTarget)}` : ''}`;
-        const rowsHtml = r.hosts.slice(0, 200).map(h => `<tr><td class="ell">${esc(h.host)}</td><td>${esc(h.os || '')}</td><td>${esc(h.fqdn || '')}</td><td>${esc(h.ip || '')}</td><td><b>${esc(h.target || '—')}</b></td></tr>`).join('');
-        $('xp-scan-out').innerHTML = `<div class="box"><h3>Цели (первые 200 из ${fmt(r.hosts.length)})</h3><div class="muted">В задачу пойдёт ${fmt(r.targets.length)} уникальных целей.</div><div class="scroll" style="max-height:340px"><table><tr><th>узел</th><th>ОС</th><th>FQDN</th><th>IP</th><th>цель</th></tr>${rowsHtml}</table></div></div>`;
-      } catch (e) { xpErr('xp-scan-err', e); $('xp-scan-info').textContent = ''; }
-      b.disabled = false; xpScanApplyState();
-    });
-    const xpApplyTargets = async (run) => {
-      const tid = $('xp-scan-task').value; if (!tid || !state.xpTargets) return;
+    const populateTasks = () => {
+      if (taskListRequest) return;
+      taskListRequest = VR.tasks().then(list => {
+        scanTask.innerHTML = '<option value="">выберите задачу-образец…</option>' + list.map(t => `<option value="${esc(t.id)}">${esc(t.name)} (${esc(t.module || t.profile || '')})</option>`).join('');
+        xpScanApplyState();
+      }).catch(e => {
+        taskListRequest = null;
+        scanTask.options[0].textContent = 'не удалось загрузить список задач';
+        if (!$('xp-scan-err').textContent) xpErr('xp-scan-err', e);
+      });
+    };
+    const clearScanPreview = () => {
+      targetPreview = previewRequest = null;
+      $('xp-scan-full').hidden = true;
+      $('xp-scan-out').replaceChildren();
+      xpScanApplyState();
+    };
+    const scanChanged = () => {
+      if (applyingTargets) return;
+      clearScanPreview();
       $('xp-scan-err').textContent = '';
-      if (!confirm(`Записать ${state.xpTargets.targets.length} целей в задачу${run ? ' и запустить её' : ''}? Текущие цели задачи будут заменены.`)) return;
-      $('xp-scan-apply').disabled = true; $('xp-scan-run').disabled = true; $('xp-scan-info').innerHTML = '<span class="spin"></span>запись…';
+      $('xp-scan-info').textContent = 'Покажите цели для новых параметров';
+    };
+    scanPdql.addEventListener('input', scanChanged);
+    scanFqdn.addEventListener('change', scanChanged);
+    $('xp-scan-task').addEventListener('change', xpScanApplyState);
+    async function loadScanTargets(limit) {
+      if (applyingTargets || previewRequest) return;
+      clearScanPreview();
+      const request = previewRequest = scanInputs();
+      $('xp-scan-err').textContent = ''; $('xp-scan-info').innerHTML = '<span class="spin"></span>выборка…';
+      xpScanApplyState();
+      try {
+        populateTasks();
+        const r = await VR.pdqlTargets({ ...request, limit });
+        if (previewRequest !== request || !sameScanInputs(request)) return;
+        targetPreview = { inputs: request, targets: r.targets, truncated: r.truncated };
+        $('xp-scan-full').hidden = !r.truncated || limit !== 50;
+        $('xp-scan-info').textContent = `узлов ${fmt(r.hosts.length)}, уникальных целей ${fmt(r.targets.length)}${r.noTarget ? `, без адреса ${fmt(r.noTarget)}` : ''}`;
+        const rowsHtml = r.hosts.slice(0, 50).map(h => `<tr><td class="ell">${esc(h.host)}</td><td>${esc(h.os || '')}</td><td>${esc(h.fqdn || '')}</td><td>${esc(h.ip || '')}</td><td><b>${esc(h.target || '—')}</b></td></tr>`).join('');
+        const note = r.truncated ? (limit === 50 ? 'Подготовьте полный список перед записью целей.' : 'Достигнут лимит 5 000 узлов. Уточните условие PDQL.') : `В задачу пойдёт ${fmt(r.targets.length)} уникальных целей.`;
+        $('xp-scan-out').innerHTML = `<div class="box"><h3>Цели (показано ${fmt(Math.min(r.hosts.length, 50))})</h3><div class="muted">${note}</div><div class="scroll" style="max-height:340px"><table><tr><th>узел</th><th>ОС</th><th>FQDN</th><th>IP</th><th>цель</th></tr>${rowsHtml}</table></div></div>`;
+      } catch (e) {
+        if (previewRequest === request) { xpErr('xp-scan-err', e); $('xp-scan-info').textContent = ''; }
+      } finally {
+        if (previewRequest === request) { previewRequest = null; xpScanApplyState(); }
+      }
+    }
+    $('xp-scan-preview').addEventListener('click', () => loadScanTargets(50));
+    $('xp-scan-full').addEventListener('click', () => loadScanTargets(5000));
+    const xpApplyTargets = async (run) => {
+      const tid = scanTask.value, preview = targetPreview;
+      if (applyingTargets || !tid || preview?.truncated || !preview?.targets.length || !sameScanInputs(preview.inputs)) return;
+      const targets = preview.targets.slice();
+      $('xp-scan-err').textContent = '';
+      if (!confirm(`Записать ${targets.length} целей в задачу${run ? ' и запустить её' : ''}? Текущие цели задачи будут заменены.`)) return;
+      applyingTargets = true; xpScanApplyState();
+      $('xp-scan-info').innerHTML = '<span class="spin"></span>запись…';
+      let written = false;
       try {
         const src = await VR.task(tid);
-        const body = VR.taskBodyWithTargets(src, state.xpTargets.targets, { preferFqdn: $('xp-scan-fqdn').checked });
+        const body = VR.taskBodyWithTargets(src, targets, { preferFqdn: preview.inputs.preferFqdn, preserveSchedule: true });
         await VR.updateTask(tid, body);
-        if (run) { await VR.runTask(tid); $('xp-scan-info').textContent = `цели записаны (${state.xpTargets.targets.length}), задача запущена`; }
-        else $('xp-scan-info').textContent = `цели записаны (${state.xpTargets.targets.length})`;
-      } catch (e) { xpErr('xp-scan-err', e); $('xp-scan-info').textContent = ''; }
-      xpScanApplyState();
+        written = true;
+        if (run) await VR.runTask(tid);
+        $('xp-scan-info').textContent = `цели записаны (${targets.length})${run ? ', задача запущена' : ''}`;
+      } catch (e) {
+        xpErr('xp-scan-err', e);
+        $('xp-scan-info').textContent = written ? `цели записаны (${targets.length}), запуск не подтверждён` : '';
+      } finally { applyingTargets = false; xpScanApplyState(); }
     };
     $('xp-scan-apply').addEventListener('click', () => xpApplyTargets(false));
     $('xp-scan-run').addEventListener('click', () => xpApplyTargets(true));
 
     // 3. Динамические группы
     const renderGroups = list => {
-      $('xp-grp-out').innerHTML = list.length ? list.map((g, i) => `<div class="box" data-gid="${esc(g.id)}">
+      $('xp-grp-out').innerHTML = list.length ? list.map(g => `<div class="box" data-gid="${esc(g.id)}">
         <h3 style="font-size:15px">${esc(g.name)}${g.isInvalid ? ' <span class="badge tag" style="color:var(--vr-error)">запрос неверный</span>' : ''}${g.isReadOnly ? ' <span class="badge tag">только чтение</span>' : ''}</h3>
         <div class="muted">${esc(g.treePath)}</div>
-        <textarea class="xp-grp-pdql" aria-label="PDQL-запрос группы ${esc(g.name)}" ${g.isReadOnly ? 'readonly' : ''} spellcheck="false">${esc(g.predicate)}</textarea>
-        <div class="row"><button class="btn xp-grp-check">Проверить</button>${g.isReadOnly ? '' : '<button class="btn acc xp-grp-save">Сохранить запрос</button>'}<span class="muted xp-grp-st" role="status"></span></div>
+        <textarea class="xp-grp-pdql" aria-label="PDQL-запрос группы ${esc(g.name)}" ${g.isReadOnly || g.predicate == null ? 'readonly' : ''} spellcheck="false">${esc(g.predicate || '')}</textarea>
+        <div class="row"><button class="btn xp-grp-query"${g.predicate == null ? '' : ' hidden'}>Загрузить запрос</button><button class="btn xp-grp-check"${g.predicate == null ? ' disabled' : ''}>Проверить</button>${g.isReadOnly ? '' : `<button class="btn acc xp-grp-save"${g.predicate == null ? ' disabled' : ''}>Сохранить запрос</button>`}<span class="muted xp-grp-st" role="status"></span></div>
       </div>`).join('') : '<div class="box"><div class="muted">Динамических групп нет.</div></div>';
       $('xp-grp-out').querySelectorAll('.box[data-gid]').forEach(box => {
         const gid = box.dataset.gid, ta = box.querySelector('.xp-grp-pdql'), st = box.querySelector('.xp-grp-st');
-        box.querySelector('.xp-grp-check').addEventListener('click', async () => {
+        const loadBtn = box.querySelector('.xp-grp-query'), checkBtn = box.querySelector('.xp-grp-check'), saveBtn = box.querySelector('.xp-grp-save');
+        loadBtn.addEventListener('click', async () => {
+          loadBtn.disabled = true;
+          st.textContent = 'Загружаем запрос…';
+          try {
+            const info = await VR.groupInfo(gid);
+            ta.value = info.predicate || '';
+            const readOnly = !saveBtn || info.isReadOnly;
+            ta.readOnly = readOnly;
+            checkBtn.disabled = false;
+            if (saveBtn) saveBtn.disabled = readOnly;
+            loadBtn.hidden = true;
+            st.textContent = info.isInvalidPredicate ? 'Сохранённый запрос требует проверки' : '';
+          } catch (e) { st.textContent = e.message; }
+          finally { loadBtn.disabled = false; }
+        });
+        checkBtn.addEventListener('click', async () => {
           st.innerHTML = '<span class="spin"></span>проверка'; try { const v = await VR.validatePredicate(ta.value.trim()); if (!v.isValid) { st.textContent = 'запрос неверный'; return; } const c = await VR.predicateCount(ta.value.trim()); st.textContent = `корректно, активов: ${fmt(c.count)}${v.isPotentiallySlow ? ' (запрос тяжёлый)' : ''}`; } catch (e) { st.textContent = 'ошибка: ' + e.message; }
         });
-        const saveBtn = box.querySelector('.xp-grp-save');
         if (saveBtn) saveBtn.addEventListener('click', async () => {
           const pred = ta.value.trim();
           try { const v = await VR.validatePredicate(pred); if (!v.isValid) { st.textContent = 'запрос неверный, не сохранено'; return; } } catch (e) { st.textContent = 'ошибка проверки: ' + e.message; return; }
@@ -1949,18 +2505,21 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
     });
 
     // 4. Исключения
+    const exclusionDuplicates = c => (c.dupNetworks ?? 0) + (c.dupAssets ?? 0) + (c.dupGroups ?? 0);
+    const duplicateNote = n => n ? ` (дубликатов ${fmt(n)})` : '';
     const renderExclList = list => {
       $('xp-excl-out').innerHTML = list.length ? list.map(e => {
-        const c = e.counts;
+        const c = e.counts, duplicates = exclusionDuplicates(c);
         return `<div class="box" data-eid="${esc(e.id)}">
           <h3 style="font-size:15px">${esc(e.name || '(без имени)')}</h3>
           <div class="muted">${esc(e.description || '')}</div>
-          <div class="muted">сети: ${fmt(c.networks)}${c.dupNetworks ? ` (дубликатов ${fmt(c.dupNetworks)})` : ''} · активы: ${fmt(c.assets)} · группы: ${fmt(c.groups)} · модули: ${e.allModules ? 'все' : fmt((e.modules || []).length)}</div>
-          <div class="row"><button class="btn xp-excl-dedup"${c.dupNetworks ? '' : ' disabled'}>Убрать дубликаты${c.dupNetworks ? ` (${fmt(c.dupNetworks)})` : ''}</button><span class="muted xp-excl-st" role="status"></span></div>
+          <div class="muted">сети: ${fmt(c.networks)}${duplicateNote(c.dupNetworks)} · активы: ${fmt(c.assets)}${duplicateNote(c.dupAssets)} · группы: ${fmt(c.groups)}${duplicateNote(c.dupGroups)} · модули: ${e.allModules ? 'все' : fmt((e.modules || []).length)}</div>
+          <div class="row"><button class="btn xp-excl-dedup"${duplicates ? '' : ' disabled'}>Убрать дубликаты${duplicates ? ` (${fmt(duplicates)})` : ''}</button><span class="muted xp-excl-st" role="status"></span></div>
         </div>`;
       }).join('') : '<div class="box"><div class="muted">Глобальных исключений нет.</div></div>';
+      const byId = new Map(list.map(e => [String(e.id), e]));
       $('xp-excl-out').querySelectorAll('.box[data-eid]').forEach(box => {
-        const e = list.find(x => x.id === box.dataset.eid), st = box.querySelector('.xp-excl-st'), btn = box.querySelector('.xp-excl-dedup');
+        const e = byId.get(box.dataset.eid), st = box.querySelector('.xp-excl-st'), btn = box.querySelector('.xp-excl-dedup');
         if (btn) btn.addEventListener('click', async () => {
           if (!confirm(`Убрать повторы в исключении «${e.name}» и сохранить?`)) return;
           btn.disabled = true; st.innerHTML = '<span class="spin"></span>сохранение';
@@ -1971,7 +2530,7 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
     };
     $('xp-excl-load').addEventListener('click', async () => {
       const b = $('xp-excl-load'); b.disabled = true; $('xp-excl-err').textContent = ''; $('xp-excl-info').innerHTML = '<span class="spin"></span>загрузка';
-      try { const list = await VR.exclusionList(); state.xpExcl = list; const dup = list.reduce((n, e) => n + e.counts.dupNetworks, 0); $('xp-excl-info').textContent = `исключений: ${list.length}${dup ? `, дубликатов сетей всего: ${fmt(dup)}` : ''}`; renderExclList(list); }
+      try { const list = await VR.exclusionList(); state.xpExcl = list; const dup = list.reduce((n, e) => n + exclusionDuplicates(e.counts), 0); $('xp-excl-info').textContent = `исключений: ${list.length}${dup ? `, дубликатов всего: ${fmt(dup)}` : ''}`; renderExclList(list); }
       catch (e) { xpErr('xp-excl-err', e); $('xp-excl-info').textContent = ''; }
       b.disabled = false;
     });
@@ -1992,18 +2551,72 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
       b.disabled = false;
     });
 
-    // ── Восстановление снимков всех вкладок (сутки) ──
-    restoreSnapshots = async function () {
-      const [q, a, x, pj, cw, inv, cv, pt] = await Promise.all(['queue', 'assetRisk', 'excl', 'projects', 'cw', 'inv', 'cve', 'patches'].map(snapLoad));
-      if (pt && pt.value.patches) { state.patches = pt.value.patches; $('pt-info').textContent = snapNote(pt.ts); renderPatches(); if (pt.value.detail) { const p = state.patches.patches.find(x => x.patch === pt.value.detail.patch); if (p) { state.patchDetail = pt.value.detail; renderPatchDetail(p, pt.value.detail); } } }
-      if (q && q.value.queue) { state.queue = q.value.queue; if (q.value.scope) $('q-scope').value = q.value.scope; if (q.value.minScore != null) $('q-min').value = q.value.minScore; if (q.value.limit) $('q-limit').value = q.value.limit; $('q-csv').disabled = false; $('q-pdql').disabled = false; $('q-info').textContent = snapNote(q.ts); renderQueue(); }
-      if (a) { state.assetRisk = a.value; ['a-csv', 'a-kev', 'a-tags'].forEach(i => { $(i).disabled = false; }); $('a-info').textContent = snapNote(a.ts); renderAssets(); }
-      if (x) { state.excl = x.value; $('x-info').textContent = snapNote(x.ts); renderExcl(); }
-      if (pj) { state.projects = pj.value; $('p-info').textContent = snapNote(pj.ts); renderProjects(); }
-      if (cw) { state.cw = cw.value; $('w-info').textContent = snapNote(cw.ts); renderCw(); }
-      if (inv) { state.inv = inv.value; $('i-info').textContent = snapNote(inv.ts); renderInv(); }
-      if (cv && cv.value.enrich) { state.enrich = cv.value.enrich; state.mpCtx = cv.value.mpCtx || {}; if (cv.value.text) $('c-cves').value = cv.value.text; $('c-info').textContent = snapNote(cv.ts); renderCves(); }
-      updateReportButtons();
+    // Снимки читаются при входе на вкладку. Результат ожидающей загрузки можно
+    // использовать при возврате на вкладку, пока не запущено ручное обновление.
+    const snapshotRenderers = {
+      overview: ['metrics', c => {
+        if (!c) { $('m-info').textContent = 'Полного снимка за сутки нет'; return; }
+        state.metrics = c.value;
+        $('m-out').innerHTML = renderMetrics(state.metrics);
+        bindFilters($('m-out'));
+        ['m-report', 'm-dl', 'm-print', 'm-json'].forEach(id => { $(id).disabled = false; });
+        $('m-info').textContent = snapNote(c.ts);
+      }],
+      queue: ['queue', c => {
+        if (!c?.value.pageLimit || !c.value.queue || c.value.priority || c.value.queue.hostIds || c.value.limit !== 50) return;
+        const inputs = queueInputs();
+        if (inputs.priority || inputs.scope !== c.value.scope || Number(inputs.minScore) !== Number(c.value.minScore) || inputs.limit !== 50) return;
+        $('q-info').textContent = snapNote(c.ts);
+        showQueue(c.value.queue);
+      }],
+      patches: ['patches', c => {
+        if (!c?.value.patches) return;
+        state.patches = c.value.patches;
+        $('pt-info').textContent = snapNote(c.ts);
+        renderPatches();
+        const detail = c.value.detail;
+        const patch = detail && state.patches.patches.find(p => p.patch === detail.patch);
+        if (patch) { state.patchDetail = detail; renderPatchDetail(patch, detail); }
+      }],
+      assets: ['assetRisk', c => {
+        if (!c) return;
+        state.assetRisk = c.value;
+        setSnapshotField('a-imp', c.value.importance);
+        ['a-csv', 'a-kev', 'a-tags'].forEach(id => { $(id).disabled = false; });
+        $('a-info').textContent = snapNote(c.ts);
+        renderAssets();
+      }],
+      excl: ['excl', c => { if (c) { state.excl = c.value; $('x-info').textContent = snapNote(c.ts); renderExcl(); } }],
+      proj: ['projects', c => { if (c) { state.projects = c.value; $('p-info').textContent = snapNote(c.ts); renderProjects(); } }],
+      cw: ['cw', c => { if (c) { state.cw = c.value; $('w-info').textContent = snapNote(c.ts); renderCw(); } }],
+      inv: ['inv', c => { if (c) { state.inv = c.value; $('i-info').textContent = snapNote(c.ts); renderInv(); } }],
+      cve: ['cve', c => {
+        if (!c?.value.enrich) return;
+        state.enrich = c.value.enrich;
+        state.mpCtx = c.value.mpCtx || {};
+        state.cveText = c.value.text;
+        if (state.cveText) setSnapshotField('c-cves', state.cveText);
+        $('c-info').textContent = snapNote(c.ts);
+        renderCves();
+      }],
+    };
+    restoreSnapshot = async function () {
+      const tab = currentTab();
+      if (tab === 'queue' && isSharedExactQueue()) {
+        paintSharedQueue();
+        await refreshSharedQueue();
+        return;
+      }
+      const entry = snapshotRenderers[tab];
+      if (!entry || snapshotLoads.get(tab) === null) return;
+      const [key, render] = entry;
+      if (!snapshotLoads.has(tab)) snapshotLoads.set(tab, snapLoad(key));
+      const pending = snapshotLoads.get(tab);
+      const snapshot = await pending;
+      if (!opened || currentTab() !== tab || snapshotLoads.get(tab) !== pending) return;
+      skipSnapshotRestore(tab);
+      try { render(snapshot); updateReportButtons(); }
+      catch (e) { console.warn('[vr] не удалось восстановить снимок', key, e.message); }
     };
 
     // ── Отчеты по вкладкам: HTML (файл), PDF (печать), CSV ──
@@ -2020,28 +2633,31 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
         spec: () => makeSpec('Отчет по процессу управления уязвимостями', [
           ...reportData('Показатели процесса', VR.computeMetrics(state.metrics)),
           ...reportData('Данные снимка', state.metrics)
-        ]) },
+        ], previousMetricsNote()) },
       queue: { ready: () => !!state.queue, name: 'remediation_queue',
         spec: () => makeSpec('Очередь устранения по решениям', [
           ...reportData('Очередь', state.queue), ...detailSections('Выбранная группа', state.detail)
-        ]) },
+        ], remediationScopeNote(state.queue.hostIds)) },
       patches: { ready: () => !!state.patches, name: 'patches',
         spec: () => makeSpec('Патчи для установки', [
           ...reportData('Патчи', state.patches), ...detailSections('Выбранный патч', state.patchDetail)
-        ]) },
+        ], [remediationScopeNote(state.patches.hostIds), state.patches.preview ? `Включены первые ${state.patches.limit} групп. Для большего охвата загрузите расширенный список.` : ''].filter(Boolean).join(' ')) },
       assets: { ready: () => !!state.assetRisk, name: 'asset_risk',
-        spec: () => makeSpec('Риск активов', reportData('Риск активов', state.assetRisk)) },
+        spec: () => makeSpec('Риск активов', reportData('Риск активов', state.assetRisk),
+          tableScopeNote(state.assetRisk.truncated, state.assetRisk.limit || 1000)) },
       excl: { ready: () => !!state.excl, name: 'exclusions',
         spec: () => makeSpec('Исключения и принятые риски', reportData('Реестр исключений', state.excl),
-          state.excl.items ? '' : 'Старый снимок не содержит полного списка экземпляров. Нажмите «Загрузить реестр», чтобы получить все исключения.') },
+          state.excl.items ? tableScopeNote(state.excl.truncated, state.excl.limit || 5000) : 'Старый снимок не содержит списка экземпляров. Нажмите «Загрузить реестр» для свежей выборки.') },
       proj: { ready: () => !!state.projects, name: 'projects',
-        spec: () => makeSpec('Проекты устранения', reportData('Проекты', state.projects)) },
+        spec: () => makeSpec('Проекты устранения', reportData('Проекты', state.projects),
+          tableScopeNote(state.projects.truncated, state.projects.limit || 2000)) },
       cw: { ready: () => !!state.cw, name: () => W_SPEC[state.cw.kind].csvName,
         spec: () => makeSpec(W_SPEC[state.cw.kind].title, [
           ...reportData(W_SPEC[state.cw.kind].title, state.cw.data), ...detailSections('Выбранный пакет образа', state.cw.detail)
-        ], state.cw.kind === 'images' && state.cw.data.length >= 500 ? VR.reports.LIMIT_NOTE : '') },
+        ], cwScope(state.cw)) },
       inv: { ready: () => !!state.inv, name: () => 'inventory_' + state.inv.kind,
-        spec: () => makeSpec('Инвентаризация: ' + state.inv.title, reportData(state.inv.title, state.inv.data)) },
+        spec: () => makeSpec('Инвентаризация: ' + state.inv.title, reportData(state.inv.title, state.inv.data),
+          tableScopeNote(state.inv.truncated, state.inv.limit || 500)) },
       cve: { ready: () => !!state.enrich, name: 'cve_context',
         spec: () => {
           const rows = cveRows();
@@ -2062,13 +2678,15 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
           spec.kpis = [[groups.length, 'решений'], [total, 'уязвимостей закроют'], [groups.reduce((n, g) => n + g.trend, 0), 'трендовых'], [pct(groups.slice(0, 5).reduce((n, g) => n + g.n, 0), total) + '%', 'закрывают топ-5']];
         } else if (tab === 'patches') {
           const t = state.patches.total;
-          spec.kpis = [[t.patchesWithLink ?? t.patches, 'патчей со ссылкой'], [t.vulns, 'уязвимостей закроют'], [t.hosts, 'узлов'], [t.noLinkVulns, 'исправление без ссылки']];
+          spec.kpis = [[t.patchesWithLink ?? t.patches, 'патчей со ссылкой'], [t.vulns, 'уязвимостей закроют'], [t.hosts ?? '—', 'узлов'], [t.noLinkVulns, 'исправление без ссылки']];
         } else if (tab === 'assets') {
           spec.kpis = ['critical', 'high', 'medium', 'low'].map(z => [(state.assetRisk.byZone.find(v => v.key === z) || {}).n || 0, 'Риск: ' + (SEV_RU[z] || z)]);
         } else if (tab === 'excl') {
-          spec.kpis = [[state.excl.total, 'исключено всего'], [state.excl.risky.length, 'сомнительных'], [state.excl.groups.length, 'групп']];
+          spec.kpis = [[state.excl.total, 'исключений в выборке'], [state.excl.risky.length, 'сомнительных'], [state.excl.groups.length, 'групп']];
         }
-        for (const [id, drill] of Object.entries(state.drills || {})) if (drill.tab === tab && $(id) === drill.element && drill.element.hasChildNodes()) spec.sections.push(...reportData(drill.title, drill.data));
+        if (tab !== 'overview' || !state.metricsPreview) {
+          for (const [id, drill] of Object.entries(state.drills || {})) if (drill.tab === tab && $(id) === drill.element && drill.element.hasChildNodes()) spec.sections.push(...reportData(drill.title, drill.data));
+        }
         return spec;
       };
       report.html = () => {
@@ -2088,20 +2706,49 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
     $('r-csv').addEventListener('click', () => { const r = REPORTS[currentTab()]; if (r && r.ready()) download(repName(r) + '.csv', r.csv(), 'text/csv;charset=utf-8'); });
 
     // Настройки
-    const S = { epssEnabled: 's-epss', kevEnabled: 's-kev', nvdEnabled: 's-nvd', ghEnabled: 's-gh', sameTabLinks: 's-sametab', nvdApiKey: 's-nvdkey', ghToken: 's-ghtoken', slaCritDays: 's-crit', slaHighDays: 's-high', slaMedDays: 's-med', slaLowDays: 's-low' };
-    const fill = s => Object.entries(S).forEach(([k, id]) => { const el = $(id); if (!el) return; if (el.type === 'checkbox') el.checked = k === 'sameTabLinks' ? s[k] !== false : !!s[k]; else el.value = s[k] ?? ''; });
+    const S = { epssEnabled: 's-epss', kevEnabled: 's-kev', nvdEnabled: 's-nvd', ghEnabled: 's-gh', sameTabLinks: 's-sametab', nvdApiKey: 's-nvdkey', ghToken: 's-ghtoken', slaCritDays: 's-crit', slaHighDays: 's-high', slaMedDays: 's-med', slaLowDays: 's-low', queueAutoEnabled: 's-queue-auto', queueQuietStart: 's-queue-start', queueQuietEnd: 's-queue-end' };
+    const fill = s => Object.entries(S).forEach(([k, id]) => {
+      const el = $(id); if (!el) return;
+      if (el.type === 'checkbox') el.checked = k === 'sameTabLinks' || k === 'queueAutoEnabled' ? s[k] !== false : !!s[k];
+      else el.value = s[k] ?? el.defaultValue;
+    });
     const read = () => { const o = {}; Object.entries(S).forEach(([k, id]) => { const el = $(id); if (!el) return; o[k] = el.type === 'checkbox' ? el.checked : (el.type === 'number' ? parseInt(el.value) || 0 : el.value.trim()); }); return o; };
     const RW = Object.keys(VR.riskDefaults());
     const fillRw = w => RW.forEach(k => { const el = $('s-rw-' + k); if (el) el.value = w[k]; });
     const readRw = () => { const o = {}; RW.forEach(k => { const el = $('s-rw-' + k); const v = parseFloat(el?.value); if (!isNaN(v)) o[k] = v; }); return o; };
-    VR.ext('settings-get').then(s => { state.sla = s; fill(s); fillRw({ ...VR.riskDefaults(), ...(s.riskWeights || {}) }); }).catch(() => {});
     $('s-rw-reset').addEventListener('click', () => fillRw(VR.riskDefaults()));
-    VR.ext('bdu-info').then(m => { if (m) $('s-bduinfo').textContent = `импортировано ${fmt(m.rows)} CVE (${VR.fmtDate(m.ts)})`; }).catch(() => {});
-    $('s-save').addEventListener('click', async () => { try { await VR.ext('settings-set', { settings: { ...read(), riskWeights: readRw() } }); $('s-info').textContent = 'сохранено'; } catch (e) { $('s-info').textContent = e.message; } });
+    let bduInfoRequested = false;
+    function loadBduInfo() {
+      if (bduInfoRequested) return;
+      bduInfoRequested = true;
+      const out = $('s-bduinfo');
+      VR.ext('bdu-info').then(m => {
+        if (m && !out.textContent) out.textContent = `импортировано ${fmt(m.rows)} CVE (${VR.fmtDate(m.ts)})`;
+      }).catch(() => { bduInfoRequested = false; });
+    }
+    $('s-save').addEventListener('click', async () => {
+      const numeric = sh.querySelectorAll('#pane-settings input[type="number"]');
+      const invalid = [...numeric].find(input => !input.checkValidity());
+      if (invalid) { invalid.reportValidity(); return; }
+      const settings = { ...read(), riskWeights: readRw() };
+      if (settings.queueAutoEnabled && (!settings.queueQuietStart || !settings.queueQuietEnd || settings.queueQuietStart === settings.queueQuietEnd)) {
+        $('s-info').textContent = 'Укажите разное время начала и конца тихого окна';
+        return;
+      }
+      try {
+        state.sla = await VR.ext('settings-set', { settings });
+        $('s-info').textContent = 'сохранено';
+      } catch (e) { $('s-info').textContent = e.message; }
+    });
     const J = { jiraUrl: 's-jurl', jiraAuth: 's-jauth', jiraUser: 's-juser', jiraToken: 's-jtoken', jiraProject: 's-jproject', jiraIssueType: 's-jtype', jiraLabels: 's-jlabels', jiraTagInstances: 's-jtag' };
     const fillJ = s => Object.entries(J).forEach(([k, id]) => { const el = $(id); if (!el) return; if (el.type === 'checkbox') el.checked = s[k] !== false; else el.value = s[k] ?? ''; });
     const readJ = () => { const o = {}; Object.entries(J).forEach(([k, id]) => { const el = $(id); if (!el) return; o[k] = el.type === 'checkbox' ? el.checked : el.value.trim(); }); return o; };
-    VR.ext('settings-get').then(fillJ).catch(() => {});
+    VR.ext('settings-get').then(s => {
+      state.sla = s;
+      fill(s);
+      fillRw({ ...VR.riskDefaults(), ...(s.riskWeights || {}) });
+      fillJ(s);
+    }).catch(() => {});
     $('s-jsave').addEventListener('click', async () => { try { await VR.ext('settings-set', { settings: readJ() }); $('s-jinfo').textContent = 'сохранено'; } catch (e) { $('s-jinfo').textContent = e.message; } });
     $('s-jtest').addEventListener('click', async () => {
       $('s-jinfo').innerHTML = '<span class="spin"></span>проверка';
@@ -2147,5 +2794,5 @@ ${VR.reports.disclosure('Рекомендации', `<ul>
       });
     }).observe(document.body, { childList: true, subtree: true });
   });
-  chrome.storage.onChanged.addListener((ch, area) => { if (area === 'sync' && (ch.servers || ch.host || ch.token || ch.port)) { VR.loadConfig(); VR.resetProduct(); } });
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === 'sync' && (ch.servers || ch.host || ch.token || ch.port)) VR.checkConnectionChange(); });
 })(window.VR);

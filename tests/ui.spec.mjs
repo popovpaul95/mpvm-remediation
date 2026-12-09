@@ -37,6 +37,128 @@ test.beforeEach(async ({ context }) => {
   });
 });
 
+test('Обзор после обновления расширения предлагает и выполняет перезагрузку вкладки', async ({ page }) => {
+  await openWorkspace(page);
+  await page.evaluate(() => {
+    const metrics = VR.metrics, send = chrome.runtime.sendMessage;
+    VR.metrics = async options => { await VR.ext('settings-get'); return metrics(options); };
+    chrome.runtime.sendMessage = (message, reply) => {
+      if (message.op === 'settings-get') throw new Error('Extension context invalidated.');
+      return send(message, reply);
+    };
+  });
+  await page.locator('#m-run').click();
+  await expect(page.locator('#m-err')).toContainText('Вкладка потеряла связь с расширением Chrome');
+  await expect(page.locator('#m-run')).toBeDisabled();
+  const reload = page.getByRole('button', { name: 'Обновить вкладку', exact: true });
+  await expect(reload).toBeVisible();
+  await Promise.all([page.waitForEvent('framenavigated', frame => frame === page.mainFrame()), reload.click()]);
+  await page.locator('#vr-menu-item').click();
+  await run(page, 'm-run');
+  await expect(page.locator('#m-kpis')).toBeVisible();
+  await expect(page.locator('#m-err')).toBeEmpty();
+});
+
+test('Обзор показывает доступные показатели и тренды, пока SLA и внешние сигналы загружаются', async ({ page }) => {
+  await openWorkspace(page);
+  await page.addScriptTag({ content: fs.readFileSync(new URL('../content/logic.js', import.meta.url), 'utf8') });
+  await page.evaluate(() => {
+    let completeSignals, failSla;
+    const sla = new Promise((_, reject) => { failSla = reject; });
+    const signals = new Promise(resolve => { completeSignals = resolve; });
+    window.__metricsTest = { completeSignals, failSla };
+    const ext = VR.ext;
+    VR.ext = (op, args) => op === 'enrich' ? signals : ext(op, args);
+    VR.pdql = async q => {
+      if (q.includes('group(St, T, E, D, P')) return { records: [{ St: 'new', T: true, N: 8 }] };
+      if (q.includes('group(Imp, Scan, Fresh')) return { records: [{ Imp: 'ND', Scan: 'Actual', Fresh: 'fresh', N: 2 }, { Imp: 'H', Scan: 'Actual', Fresh: 'fresh', N: 3 }] };
+      if (q.includes('sort(CV desc)')) return { records: [{ '@Host': 'mpvm-test-host', CV: 84 }] };
+      if (q.includes('as CVE,')) return { records: [{ CVE: 'CVE-2025-1111', Hosts: 2, Score: 9, N: 3 }] };
+      if (q.includes('as Over)')) return sla;
+      return { records: [] };
+    };
+  });
+  await page.locator('#m-run').click();
+  await expect(page.locator('#m-kpis [data-drill="noImportance"] .v')).toHaveText('2 / 5');
+  await expect(page.locator('#m-kpis [data-drill="open"] .v')).toHaveText('8');
+  await expect(page.locator('#m-hosts')).toContainText('mpvm-test-host');
+  const slaKpi = page.getByRole('button', { name: /просрочено по SLA/ });
+  await expect(slaKpi).toContainText('—');
+  await expect(slaKpi).toBeDisabled();
+  await expect(page.locator('#m-sla')).toContainText('Загружаем данные по срокам');
+  await expect(page.locator('#m-trend')).toContainText('CVE-2025-1111');
+  await expect(page.locator('#m-trend-loading')).toBeVisible();
+  await expect(page.locator('#m-json')).toBeDisabled();
+  const trendSearch = page.locator('#m-trend .tfilter input');
+  await trendSearch.fill('CVE-2025-1111');
+  await page.evaluate(() => window.__metricsTest.completeSignals({ results: { 'CVE-2025-1111': { kev: true, epss: { epss: 0.39 } } } }));
+  await expect(page.locator('#m-trend')).toContainText('EPSS 39%');
+  await expect(trendSearch).toHaveValue('CVE-2025-1111');
+
+  await page.evaluate(() => window.__metricsTest.failSla(new Error('Таймаут SLA')));
+  await expect(page.locator('#m-run')).toBeEnabled();
+  await expect(page.locator('#m-sla')).toContainText('Таймаут SLA');
+  await expect(page.locator('#m-kpis [data-drill="noImportance"] .v')).toHaveText('2 / 5');
+  await expect(slaKpi).toContainText('—');
+  await expect(page.locator('#m-json')).toBeDisabled();
+  await expect(page.locator('#r-csv')).toBeDisabled();
+});
+
+test('Обзор экспортирует предыдущий полный снимок при сбое нового расчёта', async ({ page }) => {
+  await openWorkspace(page);
+  await run(page, 'm-run');
+  const previous = await page.locator('#m-kpis [data-drill="open"] .v').textContent();
+  await page.evaluate(() => {
+    VR.metrics = async ({ onProgress }) => {
+      onProgress('base', { sla: { crit: 1, high: 7, med: 30, low: 90 }, generatedAt: '2026-01-02T00:00:00Z' });
+      onProgress('statuses', [{ St: 'new', N: 15 }]);
+      onProgress('slaRows', { error: 'Таймаут SLA' });
+      await new Promise(resolve => { window.__finishMetrics = resolve; });
+      throw new Error('Таймаут SLA');
+    };
+  });
+  await page.locator('#m-run').click();
+  await expect(page.locator('#m-kpis [data-drill="open"] .v')).toHaveText('15');
+  expect(previous).not.toBe('15');
+  await expect(page.locator('#m-info')).toContainText('Для экспорта доступен предыдущий снимок');
+  await expect(page.locator('#m-json')).toBeEnabled();
+  await expect(page.locator('#r-csv')).toBeEnabled();
+  await page.locator('#m-kpis [data-drill="open"]').click();
+  await expect(page.locator('#m-drill table')).toBeVisible();
+  await page.evaluate(() => window.__finishMetrics());
+  await expect(page.locator('#m-run')).toBeEnabled();
+  await expect(page.locator('#m-info')).toContainText('Для экспорта доступен предыдущий снимок');
+  const download = page.waitForEvent('download');
+  await page.locator('#r-csv').click();
+  const file = fs.readFileSync(await (await download).path(), 'utf8');
+  expect(file).toContain('Для экспорта доступен предыдущий снимок');
+  expect(file).not.toContain('Открытые уязвимости;');
+});
+
+test('Обзор сохраняет предыдущий снимок для экспорта при запоздалом ответе кэша', async ({ page }) => {
+  await page.goto('/tests/uitest/');
+  await expect(page.locator('#vr-menu-item')).toBeVisible();
+  await page.evaluate(async () => {
+    const snapshot = { ts: Date.now(), value: await VR.metrics() };
+    const ext = VR.ext;
+    VR.ext = (op, params) => op === 'cache-get'
+      ? new Promise(resolve => { window.__finishSnapshot = () => resolve(snapshot); }) : ext(op, params);
+    VR.metrics = async ({ onProgress }) => {
+      onProgress('base', { sla: { crit: 1, high: 7, med: 30, low: 90 }, generatedAt: '2026-01-02T00:00:00Z' });
+      onProgress('statuses', [{ St: 'new', N: 15 }]);
+      throw new Error('Таймаут SLA');
+    };
+  });
+  await page.locator('#vr-menu-item').click();
+  await run(page, 'm-run');
+  await expect(page.locator('#m-err')).toHaveText('Таймаут SLA');
+  await expect(page.locator('#r-csv')).toBeDisabled();
+  await page.evaluate(() => window.__finishSnapshot());
+  await expect(page.locator('#m-info')).toContainText('Для экспорта доступен предыдущий снимок');
+  await expect(page.locator('#m-kpis [data-drill="open"] .v')).toHaveText('15');
+  await expect(page.locator('#r-csv')).toBeEnabled();
+});
+
 for (const path of ['/login', '/mc/dashboards/dashboard', '/mpx/ipd/dashboards']) {
   test(`Меню: ожидание оболочки без ложных предупреждений (${path})`, async ({ page }) => {
     const warnings = [];
@@ -615,7 +737,9 @@ test('Интерфейс 27.x: пункт в горизонтальном мен
   await expect(page.locator('ipn-navbar a.mc-navbar-item', { hasText: 'Активы' })).toHaveClass(/mc-active/);
   await expect(item).not.toHaveClass(/mc-active/);
   // Повторное открытие с клавиатуры
+  await page.waitForURL(/#\/assets$/);
   await item.focus(); await page.keyboard.press('Enter');
+  await page.evaluate(() => window.dispatchEvent(new HashChangeEvent('hashchange')));
   await expect(page.locator('#vr-root')).toBeVisible();
 });
 
@@ -748,6 +872,117 @@ test('Экспериментальный функционал: пять блок
   await noPageOverflow(page);
 });
 
+test('Цели задачи: устаревшие выборки не применяются, параметры записи зафиксированы', async ({ page }) => {
+  await openWorkspace(page);
+  await page.locator('#tab-experiment').click();
+  await page.evaluate(() => {
+    const reads = [], writes = [];
+    VR.pdqlTargets = inputs => new Promise((resolve, reject) => reads.push({
+      inputs, reject, finish: target => resolve({ targets: [target], hosts: [{ host: target, target }], noTarget: 0 }),
+    }));
+    VR.tasks = () => new Promise(resolve => { window.__finishTasks = () => resolve([{ id: 't1', name: 'Задача' }, { id: 't2', name: 'Другая задача' }]); });
+    VR.task = id => new Promise(resolve => { window.__finishTask = () => resolve({ id }); });
+    VR.taskBodyWithTargets = (src, targets, options) => ({ src, targets, options });
+    VR.updateTask = async (id, body) => { writes.push({ id, body }); };
+    window.__scan = { reads, writes };
+  });
+  const pdql = page.locator('#xp-scan-pdql'), fqdn = page.locator('#xp-scan-fqdn');
+  const preview = page.locator('#xp-scan-preview'), apply = page.locator('#xp-scan-apply');
+  const out = page.locator('#xp-scan-out'), task = page.locator('#xp-scan-task');
+  await pdql.fill('filter(WindowsHost)');
+  await preview.click();
+  await expect.poll(() => page.evaluate(() => window.__scan.reads.length)).toBe(1);
+  await pdql.fill('filter(LinuxHost)');
+  await preview.click();
+  await page.evaluate(() => window.__scan.reads[1].finish('текущая цель'));
+  await expect(out).toContainText('текущая цель');
+  await expect(apply).toBeDisabled();
+  await page.evaluate(() => { window.__scan.reads[0].finish('устаревшая цель'); window.__finishTasks(); });
+  await expect(out).not.toContainText('устаревшая цель');
+  await task.selectOption('t1');
+  await expect(apply).toBeEnabled();
+
+  await fqdn.uncheck();
+  await expect(apply).toBeDisabled();
+  await preview.click();
+  await page.evaluate(() => window.__scan.reads[2].reject(new Error('Ошибка выборки')));
+  await expect(page.locator('#xp-scan-err')).toHaveText('Ошибка выборки');
+  await expect(out).toBeEmpty();
+  await expect(apply).toBeDisabled();
+
+  await preview.click();
+  await page.evaluate(() => window.__scan.reads[3].finish('подтверждённая цель'));
+  await expect(apply).toBeEnabled();
+  page.once('dialog', dialog => dialog.accept());
+  await apply.click();
+  for (const field of [pdql, fqdn, task, preview, apply, page.locator('#xp-scan-run')]) await expect(field).toBeDisabled();
+  await page.evaluate(() => {
+    const shadow = document.getElementById('vr-root').shadowRoot;
+    shadow.getElementById('xp-scan-task').value = 't2';
+    shadow.getElementById('xp-scan-fqdn').checked = true;
+    window.__finishTask();
+  });
+  await expect(page.locator('#xp-scan-info')).toContainText('цели записаны (1)');
+  expect(await page.evaluate(() => window.__scan.writes)).toEqual([{
+    id: 't1', body: { src: { id: 't1' }, targets: ['подтверждённая цель'], options: { preferFqdn: false, preserveSchedule: true } },
+  }]);
+  await expect(apply).toBeDisabled();
+});
+
+test('Исключения: можно убрать дубликаты активов и групп без дубликатов сетей', async ({ page }) => {
+  await openWorkspace(page);
+  await page.locator('#tab-experiment').click();
+  await page.evaluate(() => {
+    VR.exclusionList = async () => [{ id: 'e1', name: 'Исключение', counts: { networks: 1, assets: 4, groups: 2, dupNetworks: 0, dupAssets: 2, dupGroups: 1 } }];
+    VR.dedupExclusion = async () => ({ removed: { networks: 0, assets: 2, groups: 1 } });
+  });
+  await run(page, 'xp-excl-load');
+  await expect(page.locator('#xp-excl-info')).toContainText('дубликатов всего: 3');
+  const button = page.locator('#xp-excl-out .xp-excl-dedup');
+  await expect(button).toHaveText('Убрать дубликаты (3)');
+  page.once('dialog', dialog => dialog.accept());
+  await button.click();
+  await expect(page.locator('#xp-excl-out .xp-excl-st')).toHaveText('убрано сетей 0, активов 2, групп 1');
+});
+
+test('Карточка CVE показывает внешние данные до ответа MaxPatrol', async ({ page }) => {
+  await openWorkspace(page);
+  await page.locator('#tab-cve').click();
+  await page.evaluate(() => {
+    const base = VR.instanceContext;
+    VR.instanceContext = options => new Promise(resolve => {
+      window.__releaseMpCve = async () => resolve(await base(options));
+    });
+  });
+  await page.locator('#c-cves').fill('CVE-2025-49723');
+  await page.locator('#c-run').click();
+  await expect(page.locator('#c-out .cve')).toBeVisible();
+  await expect(page.locator('#c-out .mp')).toContainText('Загружаем экземпляры MaxPatrol');
+  await page.evaluate(() => window.__releaseMpCve());
+  await expect(page.locator('#c-run')).toBeEnabled();
+  await expect(page.locator('#c-out .mp-pick')).toBeVisible();
+});
+
+test('Предпросмотр 50 целей требует полной выборки перед записью', async ({ page }) => {
+  await openWorkspace(page);
+  await page.locator('#tab-experiment').click();
+  await page.evaluate(() => {
+    const base = VR.pdqlTargets;
+    window.__scanLimits = [];
+    VR.pdqlTargets = async args => {
+      window.__scanLimits.push(args.limit);
+      return { ...(await base(args)), truncated: args.limit === 50 };
+    };
+  });
+  await page.locator('#xp-scan-pdql').fill('filter(WindowsHost)');
+  await page.locator('#xp-scan-preview').click();
+  await page.locator('#xp-scan-task').selectOption('t1');
+  await expect(page.locator('#xp-scan-apply')).toBeDisabled();
+  await page.locator('#xp-scan-full').click();
+  await expect(page.locator('#xp-scan-apply')).toBeEnabled();
+  expect(await page.evaluate(() => window.__scanLimits)).toEqual([50, 5000]);
+});
+
 test('Зависший HTTP-запрос очереди: таймаут снимает загрузку, повтор загружает данные', async ({ page }) => {
   await openWorkspace(page);
   await page.evaluate(() => {
@@ -759,6 +994,7 @@ test('Зависший HTTP-запрос очереди: таймаут сним
     window.fetch = async (_, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => { window.__requestAborted = true; reject(signal.reason); }, { once: true }));
   });
   await page.locator('#tab-queue').click();
+  await page.locator('#q-min').fill('7');
   await run(page, 'q-run');
   await expect(page.locator('#q-err')).toContainText('5 минут');
   await expect(page.locator('#q-info .spin')).toHaveCount(0);

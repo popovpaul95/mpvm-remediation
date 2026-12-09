@@ -4,45 +4,66 @@
 (function (VR) {
   const OPEN = '["new","inProgress","awaitingFix","overdue","stale"]';
   const esc = s => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const normalizeHostScope = ids => ids == null ? undefined : [...new Set((Array.isArray(ids) ? ids : [])
+    .filter(id => typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)).map(id => id.toLowerCase()))];
+  function withHostScope(pdql, scope, hostIds) {
+    if (!hostIds || scope === 'images') return pdql;
+    const filter = `${scope === 'packages' ? 'UnixHost' : 'Host'}.@Id in [${hostIds.join(', ')}]`;
+    return pdql.startsWith('filter(') ? pdql.replace(/^filter\(/, `filter(${filter} and `) : `filter(${filter}) | ${pdql}`;
+  }
+  VR.priorityHosts = async () => {
+    const pdql = 'select(Host.@Id as HostId, Host.@CumulativeVulnerability as CV) | sort(CV desc, HostId asc) | limit(10)';
+    return normalizeHostScope(VR.rows(await VR.pdql(pdql, 10, 0)).slice(0, 10).map(row => VR.rowVal(row, 'HostId')));
+  };
 
   // ── Очередь: группировка открытых уязвимостей по ПО + версия ─────────────
-  function queuePdql(scope, minScore) {
+  const queueFlags = [
+    'if T = true then 1 else 0 as fT',
+    'if E = true then 1 else 0 as fE',
+    'if P = true then 1 else 0 as fP',
+    'if Score >= 9 then 1 else 0 as fC',
+    'if Score >= 7 then 1 else 0 as fH',
+  ];
+  const queueCalc = ` | calc(${queueFlags.join(') | calc(')})`;
+  function queuePdql(scope, minScore, optimizeSoftware) {
     if (scope === 'os') {
       // Уязвимости ОС: Host.@NodeVulners (объект уязвимости = сам узел); ПО живет в Host.Softs.@NodeVulners
       return 'select(Host.OsName as Soft, Host.OsVersion as Ver, Host.@Id as HostId, Host.@NodeVulners.Score as Score, Host.@NodeVulners.IsTrend as T, Host.@NodeVulners.Metrics.Exploitable as E, Host.@NodeVulners.Metrics.HasPatch as P, Host.@NodeVulners.Status as St)'
         + ` | filter(St in ${OPEN}${minScore > 0 ? ' and Score >= ' + minScore : ''})`
-        + ' | calc(if T = true then 1 else 0 as fT) | calc(if E = true then 1 else 0 as fE) | calc(if P = true then 1 else 0 as fP) | calc(if Score >= 9 then 1 else 0 as fC) | calc(if Score >= 7 then 1 else 0 as fH)'
-        + ' | group(Soft, Ver, COUNT(*) as N, COUNTUNIQUE(HostId) as Hosts, MAX(Score) as MaxScore, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fP) as Patch, SUM(fC) as Crit, SUM(fH) as High) | sort(N desc)';
+        + queueCalc
+        + ' | group(Soft, Ver, COUNT(*) as N, COUNTUNIQUE(HostId) as Hosts, MAX(Score) as MaxScore, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fP) as Patch, SUM(fC) as Crit, SUM(fH) as High)';
     }
     if (scope === 'images') {
       return `filter(ImageSet.Images.Packages.@Vulners and ImageSet.Images.Packages.@Vulners.Status in ${OPEN})`
         + ' | select(@ImageSet, ImageSet.Images.Packages.Name as Pkg, ImageSet.Images.Packages.Version as Ver, ImageSet.Images.Packages.@Vulners.Score as Score, ImageSet.Images.Packages.@Vulners.Status as St)'
         + ` | filter(St in ${OPEN}${minScore > 0 ? ' and Score >= ' + minScore : ''})`
         + ' | calc(if Score >= 9 then 1 else 0 as fC) | calc(if Score >= 7 then 1 else 0 as fH)'
-        + ' | group(@ImageSet, Pkg, Ver, COUNT(*) as N, MAX(Score) as MaxScore, SUM(fC) as Crit, SUM(fH) as High) | sort(N desc)';
+        + ' | group(@ImageSet, Pkg, Ver, COUNT(*) as N, MAX(Score) as MaxScore, SUM(fC) as Crit, SUM(fH) as High)';
     }
     if (scope === 'packages') {
       const prefilter = minScore > 0 ? `filter(UnixHost.Packages.@Vulners and UnixHost.Packages.@Vulners.Status in ${OPEN} and UnixHost.Packages.@Vulners.Score >= ${minScore}) | ` : '';
       return prefilter + 'select(UnixHost.Packages.Name as Soft, UnixHost.Packages.Version as Ver, UnixHost.@Id as HostId, UnixHost.Packages.@Vulners.Score as Score, UnixHost.Packages.@Vulners.IsTrend as T, UnixHost.Packages.@Vulners.Metrics.Exploitable as E, UnixHost.Packages.@Vulners.Metrics.HasPatch as P, UnixHost.Packages.@Vulners.Status as St)'
         + ` | filter(St in ${OPEN}${minScore > 0 ? ' and Score >= ' + minScore : ''})`
-        + ' | calc(if T = true then 1 else 0 as fT) | calc(if E = true then 1 else 0 as fE) | calc(if P = true then 1 else 0 as fP) | calc(if Score >= 9 then 1 else 0 as fC) | calc(if Score >= 7 then 1 else 0 as fH)'
-        + ' | group(Soft, Ver, COUNT(*) as N, COUNTUNIQUE(HostId) as Hosts, MAX(Score) as MaxScore, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fP) as Patch, SUM(fC) as Crit, SUM(fH) as High) | sort(N desc)';
+        + queueCalc
+        + ' | group(Soft, Ver, COUNT(*) as N, COUNTUNIQUE(HostId) as Hosts, MAX(Score) as MaxScore, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fP) as Patch, SUM(fC) as Crit, SUM(fH) as High)';
     }
-    // Для числа узлов достаточно ID: @Host дополнительно материализует представление актива.
-    // Фильтр статуса/оценки применяем к строкам ниже, без повторного обхода коллекции до select.
-    return 'select(Host.Softs.Name as Soft, Host.Softs.Version as Ver, Host.@Id as HostId, Host.Softs.@NodeVulners.Score as Score, Host.Softs.@NodeVulners.IsTrend as T, Host.Softs.@NodeVulners.Metrics.Exploitable as E, Host.Softs.@NodeVulners.Metrics.HasPatch as P, Host.Softs.@NodeVulners.Status as St)'
+    // Проверка наличия ПО до select отсекает активы, которые не образуют ни одной группы ПО.
+    const prefilter = optimizeSoftware ? 'filter(Host.Softs) | ' : '';
+    const calc = optimizeSoftware ? ` | calc(${queueFlags.join(', ')})` : queueCalc;
+    return prefilter + 'select(Host.Softs.Name as Soft, Host.Softs.Version as Ver, Host.@Id as HostId, Host.Softs.@NodeVulners.Score as Score, Host.Softs.@NodeVulners.IsTrend as T, Host.Softs.@NodeVulners.Metrics.Exploitable as E, Host.Softs.@NodeVulners.Metrics.HasPatch as P, Host.Softs.@NodeVulners.Status as St)'
       + ` | filter(St in ${OPEN}${minScore > 0 ? ' and Score >= ' + minScore : ''})`
-      + ' | calc(if T = true then 1 else 0 as fT) | calc(if E = true then 1 else 0 as fE) | calc(if P = true then 1 else 0 as fP) | calc(if Score >= 9 then 1 else 0 as fC) | calc(if Score >= 7 then 1 else 0 as fH)'
-      + ' | group(Soft, Ver, COUNT(*) as N, COUNTUNIQUE(HostId) as Hosts, MAX(Score) as MaxScore, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fP) as Patch, SUM(fC) as Crit, SUM(fH) as High) | sort(N desc)';
+      + calc
+      + ' | group(Soft, Ver, COUNT(*) as N, COUNTUNIQUE(HostId) as Hosts, MAX(Score) as MaxScore, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fP) as Patch, SUM(fC) as Crit, SUM(fH) as High)';
   }
-  function detailPdql(scope, soft, ver) {
+  function detailPdql(scope, soft, ver, imageId) {
     if (scope === 'os') {
       return `filter(Host.OsName = "${esc(soft)}" and Host.OsVersion = "${esc(ver)}" and Host.@NodeVulners and Host.@NodeVulners.Status in ${OPEN})`
         + ' | select(@Host, Host.OsName as Soft, Host.OsVersion as Ver, Host.@NodeVulners.Id as Id, Host.@NodeVulners.CVEs.Item as CVE, Host.@NodeVulners.Score as Score, Host.@NodeVulners.IsTrend as T, Host.@NodeVulners.Metrics.Exploitable as E, Host.@NodeVulners.Status as St)'
         + ` | filter(St in ${OPEN})`;
     }
     if (scope === 'images') {
-      return `filter(ImageSet.Images.Packages[Name = "${esc(soft)}" and Version = "${esc(ver)}"] and ImageSet.Images.Packages.@Vulners.Status in ${OPEN})`
+      const selected = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(imageId) ? `ImageSet.@Id = ${imageId} and ` : '';
+      return `filter(${selected}ImageSet.Images.Packages[Name = "${esc(soft)}" and Version = "${esc(ver)}"] and ImageSet.Images.Packages.@Vulners.Status in ${OPEN})`
         + ' | select(@ImageSet, ImageSet.Images.Packages.Name as Soft, ImageSet.Images.Packages.Version as Ver, ImageSet.Images.Packages.@Vulners.Id as Id, ImageSet.Images.Packages.@Vulners.CVEs.Item as CVE, ImageSet.Images.Packages.@Vulners.Score as Score, ImageSet.Images.Packages.@Vulners.Status as St)'
         + ` | filter(Soft = "${esc(soft)}" and Ver = "${esc(ver)}" and St in ${OPEN})`;
     }
@@ -57,32 +78,53 @@
       + ` | filter(Soft = "${esc(soft)}" and Ver = "${esc(ver)}" and St in ${OPEN})`;
   }
   const groupRisk = g => (g.n || 0) + (g.high || 0) * 2 + (g.crit || 0) * 4 + (g.expl || 0) * 3 + (g.trend || 0) * 8 + (g.kev || 0) * 12;
+  const queueSeverityRank = ' | calc(High * 2 as RiskHigh) | calc(Crit * 4 as RiskCrit)';
+  const queueSort = ' | sort(Risk desc, Soft asc, Ver asc)';
+  const queueRank = queueSeverityRank + ' | calc(Expl * 3 as RiskExpl) | calc(Trend * 8 as RiskTrend) | calc(N + RiskHigh + RiskCrit + RiskExpl + RiskTrend as Risk)' + queueSort;
+  const compactQueueRank = ' | calc(N + High * 2 + Crit * 4 + Expl * 3 + Trend * 8 as Risk)' + queueSort;
+  const previewDetails = (pdql, limit) => limit < 20000 ? `${pdql} | sort(Score desc, Id asc, CVE asc) | limit(${limit})` : pdql;
 
   const SCOPES = ['softs', 'packages', 'os', 'images'];
-  VR.queue = async ({ scope = 'softs', minScore = 0, limit = 300 } = {}) => {
+  VR.queue = async (
+    { scope = 'softs', minScore = 0, limit = 50, priority = false, hostIds } = {},
+    { pdql: query = VR.pdql, product = VR.productCached() } = {},
+  ) => {
     scope = SCOPES.includes(scope) ? scope : 'softs';
-    const pdql = queuePdql(scope, VR.num(minScore) || 0);
-    const rows = VR.rows(await VR.pdql(pdql, limit, 0));
+    limit = Math.min(2000, Math.max(1, Math.trunc(limit) || 50));
+    const selected = scope === 'images' ? undefined : priority ? await VR.priorityHosts() : normalizeHostScope(hostIds);
+    const supportsCompactCalc = product && (product.major > 28 || (product.major === 28 && product.minor >= 1));
+    const optimizeSoftware = scope === 'softs' && selected === undefined && supportsCompactCalc;
+    const rank = scope === 'images' ? queueSeverityRank + ' | calc(N + RiskHigh + RiskCrit as Risk) | sort(Risk desc, Pkg asc, Ver asc, @ImageSet asc)' : optimizeSoftware ? compactQueueRank : queueRank;
+    const pdql = withHostScope(queuePdql(scope, VR.num(minScore) || 0, optimizeSoftware), scope, selected) + rank + ` | limit(${limit})`;
+    const rows = selected?.length === 0 ? [] : VR.rows(await query(pdql, limit, 0));
     const groups = rows.map(r => ({
       soft: scope === 'images' ? `${VR.rowVal(r, '@ImageSet')} : ${VR.rowVal(r, 'Pkg')}` : VR.rowVal(r, 'Soft'), ver: VR.rowVal(r, 'Ver'),
       image: scope === 'images' ? VR.rowVal(r, '@ImageSet') : undefined, pkg: scope === 'images' ? VR.rowVal(r, 'Pkg') : undefined,
+      imageId: scope === 'images' ? VR.getVal(r, '@ImageSet')?.id : undefined,
       n: VR.num(VR.rowVal(r, 'N')) || 0, hosts: VR.num(VR.rowVal(r, 'Hosts')) || 0, maxScore: VR.num(VR.rowVal(r, 'MaxScore')),
       trend: VR.num(VR.rowVal(r, 'Trend')) || 0, expl: VR.num(VR.rowVal(r, 'Expl')) || 0, patch: VR.num(VR.rowVal(r, 'Patch')) || 0,
       crit: VR.num(VR.rowVal(r, 'Crit')) || 0, high: VR.num(VR.rowVal(r, 'High')) || 0,
     })).filter(g => g.soft);
     groups.forEach(g => { g.risk = groupRisk(g); });
-    const byProduct = {};
+    const byProduct = Object.create(null);
     groups.forEach(g => {
       const a = byProduct[g.soft] || (byProduct[g.soft] = { soft: g.soft, versions: 0, n: 0, hosts: 0, trend: 0, expl: 0, crit: 0, high: 0, maxScore: 0, risk: 0 });
       a.versions++; a.n += g.n; a.hosts += g.hosts; a.trend += g.trend; a.expl += g.expl; a.crit += g.crit; a.high += g.high; a.maxScore = Math.max(a.maxScore, g.maxScore || 0); a.risk += g.risk;
     });
-    return { scope, minScore, pdql, groups: groups.sort((a, b) => b.risk - a.risk), products: Object.values(byProduct).sort((a, b) => b.risk - a.risk), totalGroups: groups.length, limit, truncated: rows.length >= limit };
+    return { scope, minScore, pdql, hostIds: selected, groups: groups.sort((a, b) => b.risk - a.risk), products: Object.values(byProduct).sort((a, b) => b.risk - a.risk), totalGroups: groups.length, limit, truncated: rows.length >= limit };
   };
 
-  VR.queueDetail = async ({ scope, soft, ver, limit = 20000, pkg }) => {
+  VR.queueDetail = async ({ scope, soft, ver, limit = 20000, pkg, imageId, image, minScore = 0, hostIds }) => {
     scope = SCOPES.includes(scope) ? scope : 'softs';
-    const pdql = detailPdql(scope, scope === 'images' ? (pkg || soft) : soft, ver);
-    const rows = VR.rows(await VR.pdql(pdql, limit, 0));
+    limit = Math.min(20000, Math.max(1, Math.trunc(limit) || 50));
+    const score = VR.num(minScore) || 0;
+    const selected = scope === 'images' ? undefined : normalizeHostScope(hostIds);
+    const detail = withHostScope(detailPdql(scope, scope === 'images' ? (pkg || soft) : soft, ver, imageId), scope, selected);
+    const pdql = score > 0 ? detail.replace(/\)$/, ` and Score >= ${score})`) : detail;
+    const raw = selected?.length === 0 ? [] : VR.rows(await VR.pdql(previewDetails(pdql, limit), limit, 0));
+    const rows = scope === 'images' && (imageId || image)
+      ? raw.filter(r => imageId ? VR.getVal(r, '@ImageSet')?.id === imageId : VR.rowVal(r, '@ImageSet') === image)
+      : raw;
     // Строка PDQL = пара (экземпляр, CVE): экземпляр с двумя CVE приходит двумя строками, считаем экземпляры по Id
     const hosts = {}, cves = {}, ids = new Set();
     rows.forEach(r => {
@@ -101,7 +143,7 @@
       }
       if (id) ids.add(id);
     });
-    return { scope, soft, ver, pdql, rows: ids.size || rows.length, rawRows: rows.length, truncated: rows.length >= limit,
+    return { scope, soft, ver, pdql, hostIds: selected, rows: ids.size || rows.length, rawRows: raw.length, truncated: raw.length >= limit,
       hosts: Object.values(hosts).map(h => { const { _ids, ...rest } = h; return rest; }).sort((a, b) => b.maxScore - a.maxScore || b.n - a.n),
       cves: Object.values(cves).sort((a, b) => b.score - a.score), ids: [...ids] };
   };
@@ -236,11 +278,14 @@
     const g = VR.vulnGuid(id); if (!g) return null;
     return VR.isLegacyUi() ? `${location.origin}/#/assets/vulnerability-card?vulnerabilityId=${g}&vulnerabilityInstanceId=${id}` : `${location.origin}/mpx/vm/vulnerability-card?vulnerabilityId=${g}&vulnerabilityInstanceId=${id}`;
   };
-  VR.cveInstances = async ({ cve, assetId, limit = 50 } = {}) => {
+  VR.cveInstances = async ({ cve, assetId, instanceId, limit = 50 } = {}) => {
     if (!cve) throw new Error('Не указан CVE');
+    if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Некорректный лимит экземпляров');
     if (assetId && !/^[0-9a-f-]{36}$/i.test(assetId)) throw new Error('Некорректный идентификатор актива');
     const V = 'Host.@Vulners';
-    const pdql = `filter(${assetId ? `Host.@Id = ${assetId} and ` : ''}${V}.CVEs.Item = "${esc(cve)}") | select(@Host, Host.@Importance as Imp, Host.OsName as OS, ${V} as Name, ${V}.Id as Id, ${V}.Score as Score, ${V}.SeverityRating as Sev, ${V}.Status as St, ${V}.DiscoveryTime as Found, ${V}.IsTrend as T, ${V}.Metrics.Exploitable as E, ${V}.Metrics.HasPatch as P, ${V}.Patch.DisplayName as PatchName, ${V}.Patch.PatchLink as PatchLink, ${V}.CVEs.Item as CVE) | filter(CVE = "${esc(cve)}") | sort(Score desc)`;
+    const idCondition = instanceId ? ` and Id = "${esc(instanceId)}"` : '';
+    const assetCondition = assetId ? `Host.@Id = ${assetId} and ` : '';
+    const pdql = `filter(${assetCondition}${V}.CVEs.Item = "${esc(cve)}") | select(@Host, Host.@Importance as Imp, Host.OsName as OS, ${V} as Name, ${V}.Id as Id, ${V}.Score as Score, ${V}.SeverityRating as Sev, ${V}.Status as St, ${V}.DiscoveryTime as Found, ${V}.IsTrend as T, ${V}.Metrics.Exploitable as E, ${V}.Metrics.HasPatch as P, ${V}.Patch.DisplayName as PatchName, ${V}.Patch.PatchLink as PatchLink, ${V}.CVEs.Item as CVE) | filter(CVE = "${esc(cve)}"${idCondition}) | sort(Score desc, Id asc) | limit(${limit})`;
     const rows = VR.rows(await VR.pdql(pdql, limit, 0));
     const byId = new Map();
     rows.forEach(r => {
@@ -327,7 +372,11 @@
     const scopeAsset = instanceId ? VR.instanceAssetGuid(instanceId) : (assetId || null);
     const inst = await VR.cveInstances({ cve, limit });
     let item = instanceId ? (inst.items.find(i => i.id === instanceId) || null) : (scopeAsset ? inst.items.find(i => i.hostId === scopeAsset) || null : null);
-    if (!item && scopeAsset && inst.truncated) { const own = await VR.cveInstances({ cve, assetId: scopeAsset, limit: 20 }); item = instanceId ? (own.items.find(i => i.id === instanceId) || null) : (own.items[0] || null); }
+    if (!item && scopeAsset && inst.truncated) {
+      const own = await VR.cveInstances({ cve, assetId: scopeAsset, instanceId, limit: 1 });
+      item = own.items[0] || null;
+      if (item) inst.items.push(item);
+    }
     return { cve, instances: inst, selected: item ? await VR.instanceDetailContext(item) : null, pickedBy: item ? (instanceId ? 'instance' : 'asset') : null };
   };
   // Задача Jira на один экземпляр: актив, условия обнаружения, патч, целевая версия, внешние сигналы
@@ -366,8 +415,8 @@
   };
 
   // ── Патчи: открытые уязвимости, сгруппированные по патчу из паспорта (Patch.DisplayName / PatchLink) ──
-  // Один запрос патч x актив (список узлов на каждый патч) плюс запрос ссылок; детали патча (CVE, экземпляры)
-  // грузятся отдельно по клику: фильтр по названию патча ставится после select (до select он на 28.0 очень медленный).
+  // Первая загрузка группирует сразу по патчу. Узлы и экземпляры загружаются по выбору патча,
+  // прежняя агрегация «патч × актив» остаётся доступна для расширенного отчёта.
   // Условие HasPatch до select отбирает узлы, а не строки, поэтому после select оно повторяется (P = true):
   // иначе в группу «без названия» попадают уязвимости без патча.
   const NO_PATCH = '__no_patch__';
@@ -375,48 +424,85 @@
     const V = 'Host.@Vulners';
     const base = `filter(${V} and ${V}.Metrics.HasPatch = true and ${V}.Status in ${OPEN})`;
     return {
+      byPatch: `${base} | select(Host.@Id as HostId, ${V}.Patch.DisplayName as Patch, ${V}.Patch.PatchDate as PDate, ${V}.Patch.PatchLink.Url as Url, ${V}.Score as Score, ${V}.Status as St, ${V}.IsTrend as T, ${V}.Metrics.Exploitable as E, ${V}.Metrics.HasPatch as P) | filter(St in ${OPEN} and P = true) | calc(if T = true then 1 else 0 as fT) | calc(if E = true then 1 else 0 as fE) | calc(if Score >= 9 then 1 else 0 as fC) | group(Patch, COUNTUNIQUE(HostId) as Hosts, compactunique(Url) as Urls, COUNT(*) as N, MAX(Score) as MaxScore, MAX(PDate) as PDate, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fC) as Crit) | sort(N desc, Patch asc)`,
       byHost: `${base} | select(@Host, Host.OsName as OS, Host.@Importance as Imp, ${V}.Patch.DisplayName as Patch, ${V}.Patch.PatchDate as PDate, ${V}.Score as Score, ${V}.Status as St, ${V}.IsTrend as T, ${V}.Metrics.Exploitable as E, ${V}.Metrics.HasPatch as P) | filter(St in ${OPEN} and P = true) | calc(if T = true then 1 else 0 as fT) | calc(if E = true then 1 else 0 as fE) | calc(if Score >= 9 then 1 else 0 as fC) | group(Patch, @Host, OS, Imp, COUNT(*) as N, MAX(Score) as MaxScore, MAX(PDate) as PDate, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fC) as Crit)`,
       links: `${base} | select(${V}.Patch.DisplayName as Patch, ${V}.Patch.PatchLink as Link, ${V}.Status as St, ${V}.Metrics.HasPatch as P) | filter(St in ${OPEN} and P = true) | group(Patch, Link, COUNT(*) as N)`,
       detail: patch => `${base} | select(@Host, Host.OsName as OS, Host.@Importance as Imp, ${V}.Patch.DisplayName as Patch, ${V} as Name, ${V}.CVEs.Item as CVE, ${V}.Score as Score, ${V}.Id as Id, ${V}.Status as St, ${V}.IsTrend as T, ${V}.Metrics.Exploitable as E, ${V}.Metrics.HasPatch as P) | filter(St in ${OPEN} and P = true and Patch = "${esc(patch)}")`,
     };
   };
-  VR.patches = async ({ limit = 5000 } = {}) => {
+  async function patchPreview(pdql, limit, hostIds) {
+    pdql += ` | limit(${limit})`;
+    const rows = hostIds?.length === 0 ? [] : VR.rows(await VR.pdql(pdql, limit, 0));
+    let noLink = null;
+    const patches = [];
+    for (const row of rows) {
+      const patch = VR.rowVal(row, 'Patch') || '';
+      const urls = VR.getVal(row, 'Urls');
+      const links = Array.isArray(urls?.data) ? urls.data : Array.isArray(urls) ? urls : [urls];
+      const url = links.find(x => typeof x === 'string' && /^https?:\/\//i.test(x)) || '';
+      const count = key => VR.num(VR.rowVal(row, key)) || 0;
+      const group = { key: patch || NO_PATCH, patch, noLink: !patch, url, date: VR.rowVal(row, 'PDate') || '', kb: patch.match(/KB\d{5,8}/i)?.[0].toUpperCase() || null,
+        n: count('N'), hostsCount: count('Hosts'), maxScore: count('MaxScore'), trend: count('Trend'), expl: count('Expl'), crit: count('Crit') };
+      if (patch) patches.push(group); else noLink = group;
+    }
+    return { patches, noLink, total: { patches: patches.length, patchesWithLink: patches.filter(p => p.url).length,
+      vulns: patches.reduce((sum, p) => sum + p.n, 0), hosts: null, noLinkVulns: noLink?.n || 0, noLinkHosts: noLink?.hostsCount || 0 },
+      pdql, hostIds, preview: true, truncated: rows.length >= limit, limit };
+  }
+  VR.patches = async ({ preview = false, limit = preview ? 50 : 5000, priority = false, hostIds } = {}) => {
     const Q = VR.patchesPdql();
-    const [rows, linkRows] = await Promise.all([VR.pdql(Q.byHost, limit, 0).then(VR.rows), VR.pdql(Q.links, 2000, 0).then(VR.rows).catch(() => [])]);
-    const links = {}; linkRows.forEach(r => { const p = VR.rowVal(r, 'Patch'); const l = VR.getVal(r, 'Link'); if (p && l && typeof l === 'object' && l.url && !links[p]) links[p] = l.url; });
+    const selected = priority ? await VR.priorityHosts() : normalizeHostScope(hostIds);
+    if (preview) return patchPreview(withHostScope(Q.byPatch, 'softs', selected), Math.min(50, Math.max(1, Math.trunc(limit) || 50)), selected);
+    const pdql = withHostScope(Q.byHost, 'softs', selected);
+    const [rows, linkRows] = selected?.length === 0 ? [[], []] : await Promise.all([VR.pdql(pdql, limit, 0).then(VR.rows), VR.pdql(withHostScope(Q.links, 'softs', selected), 2000, 0).then(VR.rows).catch(() => [])]);
+    const links = new Map(); linkRows.forEach(r => { const p = VR.rowVal(r, 'Patch'); const l = VR.getVal(r, 'Link'); if (p && l && typeof l === 'object' && l.url && !links.has(p)) links.set(p, l.url); });
     const byPatch = new Map();
     rows.forEach(r => {
       const name = VR.rowVal(r, 'Patch') || ''; const key = name || NO_PATCH;
       const h = VR.getVal(r, '@Host'); const n = VR.num(VR.rowVal(r, 'N')) || 0;
-      const p = byPatch.get(key) || byPatch.set(key, { key, patch: name, noLink: !name, url: links[name] || '', date: '', n: 0, hosts: [], hostIds: new Set(), maxScore: 0, trend: 0, expl: 0, crit: 0 }).get(key);
-      p.n += n; p.maxScore = Math.max(p.maxScore, VR.num(VR.rowVal(r, 'MaxScore')) || 0); p.trend += VR.num(VR.rowVal(r, 'Trend')) || 0; p.expl += VR.num(VR.rowVal(r, 'Expl')) || 0; p.crit += VR.num(VR.rowVal(r, 'Crit')) || 0;
+      const maxScore = VR.num(VR.rowVal(r, 'MaxScore')) || 0;
+      const p = byPatch.get(key) || byPatch.set(key, { key, patch: name, noLink: !name, url: links.get(name) || '', date: '', n: 0, hosts: new Map(), maxScore: 0, trend: 0, expl: 0, crit: 0 }).get(key);
+      p.n += n; p.maxScore = Math.max(p.maxScore, maxScore); p.trend += VR.num(VR.rowVal(r, 'Trend')) || 0; p.expl += VR.num(VR.rowVal(r, 'Expl')) || 0; p.crit += VR.num(VR.rowVal(r, 'Crit')) || 0;
       const d = VR.rowVal(r, 'PDate'); if (d && d > p.date) p.date = d;
-      const hostId = h?.id || ''; if (hostId && !p.hostIds.has(hostId)) { p.hostIds.add(hostId); p.hosts.push({ host: h?.name || VR.rowVal(r, '@Host'), id: hostId, os: VR.rowVal(r, 'OS'), imp: VR.rowVal(r, 'Imp') || 'ND', n, maxScore: VR.num(VR.rowVal(r, 'MaxScore')) || 0 }); }
-      else if (hostId) { const hh = p.hosts.find(x => x.id === hostId); if (hh) { hh.n += n; } }
+      const hostId = h?.id;
+      if (!hostId) return;
+      const known = p.hosts.get(hostId);
+      if (known) { known.n += n; known.maxScore = Math.max(known.maxScore, maxScore); }
+      else p.hosts.set(hostId, { host: h?.name || VR.rowVal(r, '@Host'), id: hostId, os: VR.rowVal(r, 'OS'), imp: VR.rowVal(r, 'Imp') || 'ND', n, maxScore });
     });
-    const patches = [...byPatch.values()].map(p => { const { hostIds, ...rest } = p; rest.hostsCount = hostIds.size; rest.hosts.sort((a, b) => b.n - a.n); rest.kb = (p.patch.match(/KB\d{5,8}/i) || [''])[0].toUpperCase() || null; return rest; }).sort((a, b) => b.n - a.n);
+    const patches = [...byPatch.values()].map(({ hosts, ...p }) => ({ ...p, hosts: [...hosts.values()].sort((a, b) => b.n - a.n), hostsCount: hosts.size, kb: p.patch.match(/KB\d{5,8}/i)?.[0].toUpperCase() || null })).sort((a, b) => b.n - a.n);
     const noLink = patches.find(p => p.noLink) || null;
     const list = patches.filter(p => !p.noLink);
-    return { patches: list, noLink, total: { patches: list.length, patchesWithLink: list.filter(p => p.url).length, vulns: list.reduce((s, p) => s + p.n, 0), hosts: new Set(list.flatMap(p => p.hosts.map(h => h.id))).size, noLinkVulns: noLink ? noLink.n : 0, noLinkHosts: noLink ? noLink.hostsCount : 0 }, pdql: Q.byHost, linksFailed: linkRows.length === 0 && list.length > 0, truncated: rows.length >= limit };
+    return { patches: list, noLink, total: { patches: list.length, patchesWithLink: list.filter(p => p.url).length, vulns: list.reduce((s, p) => s + p.n, 0), hosts: new Set(list.flatMap(p => p.hosts.map(h => h.id))).size, noLinkVulns: noLink ? noLink.n : 0, noLinkHosts: noLink ? noLink.hostsCount : 0 }, pdql, hostIds: selected, linksFailed: linkRows.length === 0 && list.length > 0, truncated: rows.length >= limit };
   };
   // Детали патча: CVE, экземпляры (ids для Jira, проекта, смены статуса), узлы с числом уязвимостей
-  VR.patchDetail = async ({ patch, limit = 20000 } = {}) => {
+  VR.patchDetail = async ({ patch, limit = 20000, hostIds } = {}) => {
     if (!patch) throw new Error('Не указан патч');
-    const pdql = VR.patchesPdql().detail(patch);
-    const rows = VR.rows(await VR.pdql(pdql, limit, 0));
-    const hosts = {}, cves = {}, ids = new Set(), vulns = {};
+    const selected = normalizeHostScope(hostIds);
+    const pdql = withHostScope(VR.patchesPdql().detail(patch), 'softs', selected);
+    limit = Math.min(20000, Math.max(1, Math.trunc(limit) || 50));
+    const rows = selected?.length === 0 ? [] : VR.rows(await VR.pdql(previewDetails(pdql, limit), limit, 0));
+    const hosts = new Map(), cves = new Map(), ids = new Set(), vulns = new Map(), cvesByInstance = new Map();
     rows.forEach(r => {
       const h = VR.getVal(r, '@Host'); const id = VR.rowVal(r, 'Id'); const cve = VR.rowVal(r, 'CVE'); const score = VR.num(VR.rowVal(r, 'Score')) || 0;
       const hk = h?.id || h?.name || '?';
-      const hh = hosts[hk] || (hosts[hk] = { host: h?.name || VR.rowVal(r, '@Host'), id: h?.id || '', os: VR.rowVal(r, 'OS'), imp: VR.rowVal(r, 'Imp') || 'ND', n: 0, maxScore: 0, _ids: new Set() });
+      const hh = hosts.get(hk) || hosts.set(hk, { host: h?.name || VR.rowVal(r, '@Host'), id: h?.id || '', os: VR.rowVal(r, 'OS'), imp: VR.rowVal(r, 'Imp') || 'ND', n: 0, maxScore: 0, _ids: new Set() }).get(hk);
       if (id && !hh._ids.has(id)) { hh._ids.add(id); hh.n++; } hh.maxScore = Math.max(hh.maxScore, score);
-      if (cve) { const c = cves[cve] || (cves[cve] = { cve, n: 0, score: 0, trend: false, exploit: false, vulnId: VR.vulnGuid(id) }); c.n++; c.score = Math.max(c.score, score); if (VR.bool(VR.rowVal(r, 'T'))) c.trend = true; if (VR.bool(VR.rowVal(r, 'E'))) c.exploit = true; }
-      const name = VR.rowVal(r, 'Name'); if (name) { const v = vulns[name] || (vulns[name] = { name, n: 0, score }); if (id && !ids.has(id)) v.n++; v.score = Math.max(v.score, score); }
+      if (cve) {
+        const c = cves.get(cve) || cves.set(cve, { cve, n: 0, score: 0, trend: false, exploit: false, vulnId: null }).get(cve);
+        const previous = id ? (cvesByInstance.get(id) || cvesByInstance.set(id, new Set()).get(id)) : null;
+        if (!previous?.has(cve)) { c.n++; previous?.add(cve); }
+        c.vulnId ||= VR.vulnGuid(id);
+        c.score = Math.max(c.score, score);
+        if (VR.bool(VR.rowVal(r, 'T'))) c.trend = true;
+        if (VR.bool(VR.rowVal(r, 'E'))) c.exploit = true;
+      }
+      const name = VR.rowVal(r, 'Name'); if (name) { const v = vulns.get(name) || vulns.set(name, { name, n: 0, score }).get(name); if (id && !ids.has(id)) v.n++; v.score = Math.max(v.score, score); }
       if (id) ids.add(id);
     });
-    return { patch, pdql, rows: ids.size || rows.length, truncated: rows.length >= limit, ids: [...ids],
-      hosts: Object.values(hosts).map(h => { const { _ids, ...rest } = h; return rest; }).sort((a, b) => b.n - a.n),
-      cves: Object.values(cves).sort((a, b) => b.score - a.score), vulns: Object.values(vulns).sort((a, b) => b.n - a.n) };
+    return { patch, pdql, hostIds: selected, rows: ids.size || rows.length, truncated: rows.length >= limit, ids: [...ids],
+      hosts: [...hosts.values()].map(({ _ids, ...h }) => h).sort((a, b) => b.n - a.n),
+      cves: [...cves.values()].sort((a, b) => b.score - a.score), vulns: [...vulns.values()].sort((a, b) => b.n - a.n) };
   };
   // Задача Jira на патч: установить патч на N узлах, закрывает M уязвимостей (K CVE)
   VR.buildPatchJiraIssue = ({ patch, detail, enrich, sla, host }) => {
@@ -452,9 +538,10 @@
   // Не кэшируем ошибки. Обновление показателей и записи в API сбрасывают снимки.
   const drillCache = new Map(), DRILL_TTL = 60000, DRILL_CACHE_SIZE = 16;
   VR.clearDrillCache = () => drillCache.clear();
-  VR.drill = async ({ pdql, limit = 500, fresh = false }) => {
+  VR.drill = async ({ pdql, limit = 50, offset = 0, fresh = false }) => {
+    if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(offset + limit)) throw new Error('Некорректная страница выборки');
     const cfg = VR.config();
-    const key = JSON.stringify([cfg.host, cfg.port, cfg.token, pdql, limit]);
+    const key = JSON.stringify([cfg.host, cfg.port, cfg.token, pdql, limit, offset]);
     const previous = drillCache.get(key);
     if (!fresh && previous && (!previous.data || Date.now() - previous.data.fetchedAt < DRILL_TTL)) {
       drillCache.delete(key); drillCache.set(key, previous);
@@ -465,9 +552,13 @@
     while (drillCache.size > DRILL_CACHE_SIZE) drillCache.delete(drillCache.keys().next().value);
     entry.promise = (async () => {
       try {
-        const rows = VR.rows(await VR.pdql(pdql, limit, 0));
+        const terminal = /\|\s*limit\s*\(\s*(\d+)\s*\)\s*$/i.exec(pdql);
+        const cap = terminal ? Number(terminal[1]) : Infinity;
+        const query = terminal ? pdql.slice(0, terminal.index).trimEnd() : pdql.trimEnd();
+        const windowEnd = Math.min(cap, offset + limit);
+        const rows = offset < windowEnd ? VR.rows(await VR.pdql(`${query} | limit(${windowEnd})`, windowEnd - offset, offset, { fresh })) : [];
         const items = rows.map(r => { const h = VR.getVal(r, '@Host'); const o = {}; Object.keys(r).forEach(k => { if (!k.startsWith('$')) o[k] = VR.rowVal(r, k); }); o.hostId = h?.id || ''; o.host = h?.name || o['@Host'] || ''; if (o.Id) o.vulnId = VR.vulnGuid(o.Id); return o; });
-        entry.data = { items, truncated: rows.length >= limit, pdql, fetchedAt: Date.now(), cached: false };
+        entry.data = { items, truncated: rows.length >= limit && windowEnd < cap, pdql, offset, fetchedAt: Date.now(), cached: false };
         return entry.data;
       } catch (e) { if (drillCache.get(key) === entry) drillCache.delete(key); throw e; }
     })();
@@ -482,9 +573,9 @@
     if (kind === 'soon') { arg.h ??= soonDays(arg.slaHighDays); arg.m ??= soonDays(arg.slaMedDays); arg.l ??= soonDays(arg.slaLowDays); }
     if (kind === 'asset' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(arg))) throw new Error('Некорректный идентификатор актива');
     const base = 'select(@Host, Host.@Vulners as Name, Host.@Vulners.CVEs.Item as CVE, Host.@Vulners.Score as Score, Host.@Vulners.SeverityRating as Sev, Host.@Vulners.Status as St, Host.@Vulners.DiscoveryTime as Found, Host.@Vulners.IsTrend as T, Host.@Vulners.Metrics.Exploitable as E, Host.@Vulners.Id as Id)';
-    const openF = `St in ${OPEN}`;
+    const openF = `St in ${OPEN}`, byScore = ' | sort(Score desc, Id asc, CVE asc)';
     switch (kind) {
-      case 'open': return `filter(Host.@Vulners) | ${base} | filter(${openF}) | sort(Score desc)`;
+      case 'open': return `${base} | filter(${openF})${byScore}`;
       case 'overdue': case 'soon': case 'sevOverdue': {
         // Узлы отбираем по одному экземпляру уязвимости ДО разворачивания CVE и названий.
         // Фильтр строк после select обязателен: у выбранного узла есть и другие уязвимости.
@@ -495,19 +586,19 @@
             : `(${sev} = "high" and ${found} < now()-${arg.h}d and ${found} >= now()-${arg.slaHighDays}d) or (${sev} = "medium" and ${found} < now()-${arg.m}d and ${found} >= now()-${arg.slaMedDays}d) or (${sev} = "low" and ${found} < now()-${arg.l}d and ${found} >= now()-${arg.slaLowDays}d)`;
           return `${st} in ${OPEN} and (${deadline})`;
         };
-        return `filter(Host.@Vulners[${condition('Status', 'SeverityRating', 'DiscoveryTime')}]) | ${base} | filter(${condition('St', 'Sev', 'Found')}) | sort(Score desc)`;
+        return `filter(Host.@Vulners[${condition('Status', 'SeverityRating', 'DiscoveryTime')}]) | ${base} | filter(${condition('St', 'Sev', 'Found')})${byScore}`;
       }
-      case 'sev': return `filter(Host.@Vulners) | ${base} | filter(${openF} and Sev = "${esc(arg)}") | sort(Score desc)`;
-      case 'trend': return `filter(Host.@Vulners and Host.@Vulners.IsTrend = true) | ${base} | filter(${openF} and T = true) | sort(Score desc)`;
-      case 'exploit': return `filter(Host.@Vulners and Host.@Vulners.Metrics.Exploitable = true) | ${base} | filter(${openF} and E = true) | sort(Score desc)`;
-      case 'new30': return `filter(Host.@Vulners) | ${base} | filter(${openF} and Found > now()-30d) | sort(Found desc)`;
-      case 'status': return `filter(Host.@Vulners) | ${base} | filter(St = "${esc(arg)}") | sort(Score desc)`;
-      case 'cve': return `filter(Host.@Vulners.CVEs.Item = "${esc(arg)}") | ${base} | filter(CVE = "${esc(arg)}") | sort(Score desc)`;
-      case 'tag': return `filter(Host.@Vulners.Tags.Item = "${esc(arg)}") | select(@Host, Host.@Vulners as Name, Host.@Vulners.CVEs.Item as CVE, Host.@Vulners.Score as Score, Host.@Vulners.SeverityRating as Sev, Host.@Vulners.Status as St, Host.@Vulners.DiscoveryTime as Found, Host.@Vulners.Tags.Item as Tag, Host.@Vulners.Id as Id) | filter(Tag = "${esc(arg)}") | sort(Score desc)`;
-      case 'age': { const cond = AGE_COND[typeof arg === 'string' ? arg : (arg?.key || '')]; if (!cond) throw new Error('Неизвестная корзина возраста: ' + arg); return `filter(Host.@Vulners) | ${base} | filter(${openF} and ${cond}) | sort(Found asc)`; }
-      case 'asset': return `filter(Host.@Id = ${arg}) | ${base} | filter(${openF}) | sort(Score desc)`;
-      case 'noImportance': return `filter(Host.@Importance = "ND" or not Host.@Importance) | select(@Host, Host.OsName as OS, Host.@Importance as Imp, Host.@AuditTime as Audit)`;
-      case 'staleScan': return `select(@Host, Host.OsName as OS, Host.@Importance as Imp, Host.@AuditTime as Audit, Host.@ScanningInfo.Status as Scan) | filter(Audit < now()-90d or Scan in ["Obsolete","NeverHappened"])`;
+      case 'sev': return `${base} | filter(${openF} and Sev = "${esc(arg)}")${byScore}`;
+      case 'trend': return `filter(Host.@Vulners.IsTrend = true) | ${base} | filter(${openF} and T = true)${byScore}`;
+      case 'exploit': return `filter(Host.@Vulners.Metrics.Exploitable = true) | ${base} | filter(${openF} and E = true)${byScore}`;
+      case 'new30': return `${base} | filter(${openF} and Found > now()-30d) | sort(Found desc, Id asc, CVE asc)`;
+      case 'status': return `${base} | filter(St = "${esc(arg)}")${byScore}`;
+      case 'cve': return `filter(Host.@Vulners.CVEs.Item = "${esc(arg)}") | ${base} | filter(CVE = "${esc(arg)}")${byScore}`;
+      case 'tag': return `filter(Host.@Vulners.Tags.Item = "${esc(arg)}") | select(@Host, Host.@Vulners as Name, Host.@Vulners.CVEs.Item as CVE, Host.@Vulners.Score as Score, Host.@Vulners.SeverityRating as Sev, Host.@Vulners.Status as St, Host.@Vulners.DiscoveryTime as Found, Host.@Vulners.Tags.Item as Tag, Host.@Vulners.Id as Id) | filter(Tag = "${esc(arg)}")${byScore}`;
+      case 'age': { const cond = AGE_COND[typeof arg === 'string' ? arg : (arg?.key || '')]; if (!cond) throw new Error('Неизвестная корзина возраста: ' + arg); return `${base} | filter(${openF} and ${cond}) | sort(Found asc, Id asc, CVE asc)`; }
+      case 'asset': return `filter(Host.@Id = ${arg}) | ${base} | filter(${openF})${byScore}`;
+      case 'noImportance': return `filter(Host.@Importance = "ND" or not Host.@Importance) | select(@Host, Host.@Id as HostId, Host.OsName as OS, Host.@Importance as Imp, Host.@AuditTime as Audit) | sort(HostId asc)`;
+      case 'staleScan': return `select(@Host, Host.@Id as HostId, Host.OsName as OS, Host.@Importance as Imp, Host.@AuditTime as Audit, Host.@ScanningInfo.Status as Scan) | filter(Audit < now()-90d or Scan in ["Obsolete","NeverHappened"]) | sort(HostId asc)`;
       default: return null;
     }
   };
@@ -550,6 +641,7 @@
     const status = 'Host.@Vulners.Status as St';
     const dates = 'Host.@Vulners.SeverityRating as Sev, Host.@Vulners.DiscoveryTime as Found';
     const flags = 'Host.@Vulners.IsTrend as T, Host.@Vulners.Metrics.Exploitable as E, Host.@Vulners.IsDanger as D, Host.@Vulners.Metrics.HasPatch as P';
+    const trendTopLimit = hostField => ` | filter(St in ${OPEN} and T = true and CVE) | group(CVE, MAX(Score) as Score, COUNTUNIQUE(${hostField}) as Hosts, COUNT(*) as N) | sort(Hosts desc, Score desc, CVE asc) | limit(15)`;
     const ageAndDeadlines = ` | calc(if (Sev = "critical" and Found < now()-${s.slaCritDays}d) or (Sev = "high" and Found < now()-${s.slaHighDays}d) or (Sev = "medium" and Found < now()-${s.slaMedDays}d) or (Sev = "low" and Found < now()-${s.slaLowDays}d) then 1 else 0 as Over)`
         // «Истекает»: прошло 80% срока (у Rapid7 это grace period)
         + ` | calc(if (Sev = "high" and Found < now()-${soon(s.slaHighDays)}d) or (Sev = "medium" and Found < now()-${soon(s.slaMedDays)}d) or (Sev = "low" and Found < now()-${soon(s.slaLowDays)}d) then 1 else 0 as Soon)`
@@ -562,10 +654,10 @@
       // На большой базе 28.1 запрос без избыточного фильтра до select выполняется существенно быстрее.
       // Условие статуса сохраняем на развернутых строках.
       signals: `select(${flags}, ${status}) | filter(St in ${OPEN}) | group(T, E, D, P, COUNT(*) as N)`,
-      assets: 'select(@Host, Host.@Importance as Imp, Host.@ScanningInfo.Status as Scan, Host.@AuditTime as Audit) | calc(if Audit > now()-30d then "fresh" else if Audit > now()-90d then "30-90" else "stale" as Fresh) | group(Imp, Scan, Fresh, COUNT(*) as N)',
+      assets: 'select(Host.@Importance as Imp, Host.@ScanningInfo.Status as Scan, Host.@AuditTime as Audit) | calc(if Audit > now()-30d then "fresh" else if Audit > now()-90d then "30-90" else "stale" as Fresh) | group(Imp, Scan, Fresh, COUNT(*) as N)',
       topHosts: 'select(@Host, Host.@Id as HostId, Host.@Importance as Imp, Host.@CumulativeVulnerability as CV, Host.OsName as OS) | sort(CV desc) | limit(10)',
-      trendById: `filter(Host.@Vulners[IsTrend = true and Status in ${OPEN}]) | select(Host.@Vulners.CVEs.Item as CVE, Host.@Vulners.Score as Score, Host.@Id as HostId, Host.@Vulners.Status as St, Host.@Vulners.IsTrend as T) | filter(St in ${OPEN} and T = true) | group(CVE, MAX(Score) as Score, COUNTUNIQUE(HostId) as Hosts, COUNT(*) as N)`,
-      trendTop: `filter(Host.@Vulners and ${open} and Host.@Vulners.IsTrend = true) | select(Host.@Vulners.CVEs.Item as CVE, Host.@Vulners.Score as Score, @Host, Host.@Vulners.Status as St, Host.@Vulners.IsTrend as T) | filter(St in ${OPEN} and T = true) | group(CVE, MAX(Score) as Score, COUNTUNIQUE(@Host) as Hosts, COUNT(*) as N)`,
+      trendById: `filter(Host.@Vulners[IsTrend = true and Status in ${OPEN}]) | select(Host.@Vulners.CVEs.Item as CVE, Host.@Vulners.Score as Score, Host.@Id as HostId, Host.@Vulners.Status as St, Host.@Vulners.IsTrend as T)` + trendTopLimit('HostId'),
+      trendTop: `filter(${open} and Host.@Vulners.IsTrend = true) | select(Host.@Vulners.CVEs.Item as CVE, Host.@Vulners.Score as Score, @Host, Host.@Vulners.Status as St, Host.@Vulners.IsTrend as T)` + trendTopLimit('@Host'),
     };
   }
   const norm = rows => Array.isArray(rows) ? rows.map(r => { const o = {}; Object.keys(r).forEach(k => { if (!k.startsWith('$')) o[k] = VR.rowVal(r, k); }); return o; }) : rows;
@@ -590,55 +682,95 @@
   const openStatuses = new Set(JSON.parse(OPEN).map(status => status.toLowerCase()));
   const unsupportedQuery = result => /HTTP 400\b/.test(result?.error || '');
 
-  async function statusAndSignals(run) {
-    const separate = () => Promise.all([run('statuses'), run('signals')]);
+  async function statusAndSignals(run, publish) {
+    const statuses = async () => publish('statuses', norm(await run('statuses')));
+    const signals = async () => publish('signals', norm(await run('signals')));
+    const separate = () => Promise.all([statuses(), signals()]);
     if (VR.isLegacyUi()) return separate();
     const limit = 4096;
     const rows = await run('statusSignals', limit);
     if (unsupportedQuery(rows) || rows.length >= limit) return separate();
-    if (!Array.isArray(rows)) return [rows, rows];
+    if (!Array.isArray(rows)) return [publish('statuses', rows), publish('signals', rows)];
     const openRows = rows.filter(row => openStatuses.has(String(VR.rowVal(row, 'St')).toLowerCase()));
+    const signalRows = publish('signals', sumGroups(openRows, ['T', 'E', 'D', 'P']));
     // Пустой статус может относиться к узлу без уязвимостей.
-    const statuses = rows.some(row => !VR.rowVal(row, 'St')) ? await run('statuses') : sumGroups(rows, ['St']);
-    return [statuses, sumGroups(openRows, ['T', 'E', 'D', 'P'])];
+    const statusRows = rows.some(row => !VR.rowVal(row, 'St')) ? await statuses() : publish('statuses', sumGroups(rows, ['St']));
+    return [statusRows, signalRows];
   }
 
-  async function enrichTrendTop(trendRaw) {
+  function collectTrendTop(trendRaw) {
     if (!Array.isArray(trendRaw)) return trendRaw;
     const byKey = {};
     trendRaw.forEach(r => { const cve = VR.rowVal(r, 'CVE'); if (!cve) return; const hosts = VR.num(VR.rowVal(r, 'Hosts')) || 0, score = VR.num(VR.rowVal(r, 'Score')) || 0; const cur = byKey[cve]; if (!cur || hosts > cur._h || (hosts === cur._h && score > cur._s)) byKey[cve] = { ...r, _h: hosts, _s: score }; });
-    let trendTop = Object.values(byKey).sort((a, b) => b._h - a._h || b._s - a._s).slice(0, 15).map(r => { const o = { ...r }; delete o._h; delete o._s; return o; });
-    trendTop = norm(trendTop);
+    return norm(Object.values(byKey).sort((a, b) => b._h - a._h || b._s - a._s).slice(0, 15).map(({ _h, _s, ...r }) => r));
+  }
+
+  async function enrichTrendTop(trendTop) {
+    if (!Array.isArray(trendTop) || !trendTop.length) return trendTop;
     try {
-      const cves = (trendTop || []).map(r => r.CVE).filter(Boolean);
-      if (cves.length) { const e = await VR.ext('enrich', { cves, skipNvd: true }); trendTop.forEach(r => { const x = e.results[r.CVE]; if (x) { r.epss = x.epss?.epss ?? null; r.kev = !!x.kev; } }); }
+      const e = await VR.ext('enrich', { cves: trendTop.map(r => r.CVE), skipNvd: true });
+      return trendTop.map(r => {
+        const x = e.results[r.CVE];
+        return x ? { ...r, epss: x.epss?.epss ?? null, kev: !!x.kev } : r;
+      });
     } catch (_) {}
     return trendTop;
   }
 
-  VR.metrics = async ({ sla, deep = false } = {}) => {
+  VR.metrics = async ({ sla, deep = false, quick = false, onProgress } = {}) => {
     const s = { ...(await VR.ext('settings-get')), ...(sla || {}) };
     const Q = metricsQueries(s);
     const run = async (name, limit) => { try { return VR.rows(await VR.pdql(Q[name], limit || 200, 0)); } catch (e) { return { error: e.message }; } };
     const legacy = VR.isLegacyUi();
-    const slaRequest = legacy ? run('sla', 500) : run('slaGrouped', 500).then(rows => unsupportedQuery(rows) ? run('sla', 500) : rows);
-    // При усечённом топе порядок серверных групп влияет на набор строк до локальной сортировки.
-    const trends = legacy ? run('trendTop', 500) : run('trendById', 500).then(rows => unsupportedQuery(rows) || rows.length >= 500 ? run('trendTop', 500) : rows);
-    const [[statuses, signals], slaRows, assets, topHosts, trendTop] = await Promise.all([
-      statusAndSignals(run), slaRequest, run('assets', 500), run('topHosts', 10), trends.then(enrichTrendTop),
-    ]);
-    if (!Array.isArray(statuses)) throw new Error(statuses?.error || 'Не удалось получить статусы уязвимостей');
-    if (!Array.isArray(slaRows)) throw new Error(slaRows?.error || 'Не удалось получить данные по срокам');
-    if (!Array.isArray(signals)) throw new Error(signals?.error || 'Не удалось получить сигналы уязвимостей');
-    if (!Array.isArray(assets)) throw new Error(assets?.error || 'Не удалось получить сведения об активах');
-    const sum = (rows, pred) => Array.isArray(rows) ? rows.reduce((a, r) => a + (pred(r) ? (VR.num(VR.rowVal(r, 'N')) || 0) : 0), 0) : 0;
-    const flow = [{ New7: sum(slaRows, r => VR.rowVal(r, 'Age') === '0-7'), New30: sum(slaRows, r => ['0-7', '8-30'].includes(VR.rowVal(r, 'Age'))), Fixed: sum(statuses, r => String(VR.rowVal(r, 'St')).toLowerCase() === 'fixed'), Excluded: sum(statuses, r => String(VR.rowVal(r, 'St')).toLowerCase() === 'excluded'), Total: sum(statuses, () => true) }];
-    const out = { generatedAt: new Date().toISOString(), sla: { crit: s.slaCritDays, high: s.slaHighDays, med: s.slaMedDays, low: s.slaLowDays }, statuses: norm(statuses), slaRows: norm(slaRows), signals: norm(signals), flow, assets: norm(assets), topHosts: norm(topHosts), trendTop, pdql: Q };
-    if (deep) {
-      try { out.past30 = norm(VR.rows(await VR.pdql(`timepoint(now()-30d) | filter(Host.@Vulners and Host.@Vulners.Status in ${OPEN}) | select(@Host, Host.@Vulners.SeverityRating as Sev, Host.@Vulners.Status as St) | filter(St in ${OPEN}) | group(Sev, COUNT(*) as N)`, 20, 0))); }
-      catch (e) { out.past30 = { error: e.message }; }
+    const base = { generatedAt: new Date().toISOString(), sla: { crit: s.slaCritDays, high: s.slaHighDays, med: s.slaMedDays, low: s.slaLowDays }, pdql: Q, ...(quick ? { quick: true } : {}) };
+    const publish = (section, value) => { onProgress?.(section, value); return value; };
+    publish('base', base);
+
+    const assetRequest = run('assets', 500).then(rows => publish('assets', norm(rows)));
+    const hostRequest = run('topHosts', 10).then(rows => publish('topHosts', norm(rows)));
+    if (quick) {
+      const [assets, topHosts] = await Promise.all([assetRequest, hostRequest]);
+      return { ...base, assets, topHosts };
     }
-    return out;
+    const statusRequest = statusAndSignals(run, publish);
+    const slaRequest = legacy ? run('sla', 500) : run('slaGrouped', 500).then(rows => unsupportedQuery(rows) ? run('sla', 500) : rows);
+    const trends = legacy ? run('trendTop', 15) : run('trendById', 15).then(rows => unsupportedQuery(rows) ? run('trendTop', 15) : rows);
+    const core = Promise.all([
+      statusRequest,
+      slaRequest.then(rows => publish('slaRows', norm(rows))),
+      assetRequest,
+    ]).then(([[statuses, signals], slaRows, assets]) => {
+      const missing = [
+        [statuses, 'Не удалось получить статусы уязвимостей'],
+        [slaRows, 'Не удалось получить данные по срокам'],
+        [signals, 'Не удалось получить сигналы уязвимостей'],
+        [assets, 'Не удалось получить сведения об активах'],
+      ].find(([rows]) => !Array.isArray(rows));
+      return { statuses, signals, slaRows, assets, error: missing && (missing[0]?.error || missing[1]) };
+    });
+
+    // История на большой базе тяжёлая и запускается после завершения основных расчётов.
+    const history = deep ? core.then(async ({ error }) => {
+      if (error) return publish('past30', { error: 'Исторический срез пропущен из-за ошибки основных показателей' });
+      let rows;
+      try { rows = norm(VR.rows(await VR.pdql(`timepoint(now()-30d) | filter(Host.@Vulners and Host.@Vulners.Status in ${OPEN}) | select(@Host, Host.@Vulners.SeverityRating as Sev, Host.@Vulners.Status as St) | filter(St in ${OPEN}) | group(Sev, COUNT(*) as N)`, 20, 0))); }
+      catch (e) { rows = { error: e.message }; }
+      return publish('past30', rows);
+    }) : undefined;
+    const [{ statuses, signals, slaRows, assets, error }, topHosts, trendTop, past30] = await Promise.all([
+      core,
+      hostRequest,
+      trends.then(async rows => {
+        const top = publish('trendTop', collectTrendTop(rows));
+        if (!Array.isArray(top) || !top.length) return top;
+        return publish('trendSignals', await enrichTrendTop(top));
+      }),
+      history,
+    ]);
+    if (error) throw new Error(error);
+    const sum = (rows, pred) => rows.reduce((a, r) => a + (pred(r) ? (VR.num(r.N) || 0) : 0), 0);
+    const flow = [{ New7: sum(slaRows, r => r.Age === '0-7'), New30: sum(slaRows, r => ['0-7', '8-30'].includes(r.Age)), Fixed: sum(statuses, r => String(r.St).toLowerCase() === 'fixed'), Excluded: sum(statuses, r => String(r.St).toLowerCase() === 'excluded'), Total: sum(statuses, () => true) }];
+    return { ...base, statuses, slaRows, signals, flow, assets, topHosts, trendTop, ...(deep ? { past30 } : {}) };
   };
 
   VR.computeMetrics = m => {
@@ -676,10 +808,46 @@
   //   risk = min(1000, (E + V + T + F) x C). Потолки настраиваются (riskWeights).
   const RISK_DEFAULT = { E: 400, V: 150, T: 250, F: 200, impH: 1.2, impM: 1.0, impL: 0.8, impND: 0.9, stale: 1.05 };
   const FSTEC_I_MAX = 0.52, FSTEC_MAX = 10 * FSTEC_I_MAX * 1.1; // худшая уязвимость: CVSS 10, kK 0.4, Ii 0.5 + Iat 0.6
+  const riskCap = (x, max) => Math.max(0, Math.min(max, x));
+  const riskLog = (x, max) => riskCap(Math.log10(1 + x) / Math.log10(1 + max), 1);
+  function applyThreatRisk(a, w) {
+    a.cT = Math.round(riskLog(a.trend, 100) * w.T * 0.45 + riskLog(a.expl, 500) * w.T * 0.3 + riskLog(a.rce, 2000) * w.T * 0.15 + riskCap(a.kev / 5, 1) * w.T * 0.1);
+    a.raw = a.cE + a.cV + a.cT + a.cF;
+    a.risk = Math.min(1000, Math.round(a.raw * a.ctx));
+    a.zone = a.risk >= 700 ? 'critical' : a.risk >= 500 ? 'high' : a.risk >= 300 ? 'medium' : 'low';
+    a.components = [['экспозиция', a.cE, w.E], ['опасность', a.cV, w.V], ['угроза', a.cT, w.T], ['ФСТЭК', a.cF, w.F]];
+    a.drivers = a.components.map(([k, v]) => [k, a.raw ? v / a.raw * 100 : 0]).filter(x => x[1] > 0).sort((x, y) => y[1] - x[1]);
+    a.why = [a.kev ? `${a.kev} KEV` : '', a.trend ? `${a.trend} трендовых` : '', a.expl ? `${a.expl} с эксплойтом` : '', a.crit ? `${a.crit} critical` : '', a.rce ? `${a.rce} RCE` : '', a.staleScan ? 'скан старше 30 дн' : ''].filter(Boolean).join(', ');
+  }
+  function riskGroups(assets) {
+    const aggregate = keyOf => {
+      const groups = new Map();
+      for (const asset of assets) {
+        const key = keyOf(asset);
+        const g = groups.get(key) || groups.set(key, { key, n: 0, risk: 0, max: 0, trend: 0 }).get(key);
+        g.n++;
+        g.risk += asset.risk;
+        g.max = Math.max(g.max, asset.risk);
+        g.trend += asset.trend;
+      }
+      return [...groups.values()].map(g => ({ ...g, avg: Math.round(g.risk / g.n) })).sort((x, y) => y.avg - x.avg);
+    };
+    return { byImp: aggregate(a => a.imp), byOs: aggregate(a => a.os || '?'), byZone: aggregate(a => a.zone), byType: aggregate(a => a.type || '?') };
+  }
+  const tableLimit = (value, max, fallback = 50) => Number.isSafeInteger(value) && value > 0 ? Math.min(value, max) : fallback;
+  const assetGuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   VR.riskDefaults = () => ({ ...RISK_DEFAULT });
-  VR.assetRisk = async ({ limit = 1000, weights } = {}) => {
+  VR.assetRisk = async ({ limit = 10, importance = '', weights, onCandidates } = {}) => {
+    limit = tableLimit(limit, 1000, 10);
     const W = { ...RISK_DEFAULT, ...(weights || {}) };
-    const pdql = `filter(Host.@Vulners) | select(@Host, Host.@Importance as Imp, Host.OsName as OS, Host.HostType as Type, Host.@AuditTime as Audit, Host.@Vulners.Score as Score, Host.@Vulners.Status as St, Host.@Vulners.IsTrend as T, Host.@Vulners.Metrics.Exploitable as E, Host.@Vulners.IsDanger as D, Host.@Vulners.Impact.PrimaryType as Impact)`
+    const impFilter = importance === 'ND' ? 'filter(not Host.@Importance or Host.@Importance = "ND") | '
+      : ['H', 'M', 'L'].includes(importance) ? `filter(Host.@Importance = "${importance}") | ` : '';
+    // Быстрый отбор на уровне активов, затем подробная агрегация только по кандидатам.
+    const pdql = impFilter + `select(Host.@Id as HostId, Host.@CumulativeVulnerability as CV) | sort(CV desc, HostId asc) | limit(${limit})`;
+    const candidates = VR.rows(await VR.pdql(pdql, limit, 0));
+    const ids = [...new Set(candidates.map(r => String(VR.rowVal(r, 'HostId'))).filter(id => assetGuid.test(id)))];
+    onCandidates?.(ids.length);
+    const details = 'select(@Host, Host.@Importance as Imp, Host.OsName as OS, Host.HostType as Type, Host.@AuditTime as Audit, Host.@Vulners.Score as Score, Host.@Vulners.Status as St, Host.@Vulners.IsTrend as T, Host.@Vulners.Metrics.Exploitable as E, Host.@Vulners.IsDanger as D, Host.@Vulners.Impact.PrimaryType as Impact)'
       + ` | filter(St in ${OPEN})`
       + ' | calc(if Score >= 9 then 1 else 0 as fC) | calc(if Score >= 7 and Score < 9 then 1 else 0 as fH) | calc(if Score >= 4 and Score < 7 then 1 else 0 as fM) | calc(if Score < 4 then 1 else 0 as fL) | calc(if T = true then 1 else 0 as fT) | calc(if E = true then 1 else 0 as fE) | calc(if D = true then 1 else 0 as fD)'
       // Слагаемые оценки ФСТЭК: в then/else PDQL 28.0 принимает только литералы, скобки в арифметике не принимает,
@@ -688,8 +856,12 @@
       + ' | calc(if Impact = "RCE" or Impact = "LPE" then 1 else 0 as fRl) | calc(if Impact = "DoS" then 1 else 0 as fDos) | calc(if Impact = "RCE" or Impact = "LPE" or Impact = "DoS" then 0 else 1 as fOth) | calc(if Impact = "RCE" then 1 else 0 as fR)'
       + ' | calc(Score * fT as vTrend) | calc(Score * fEo as vExpl) | calc(Score * fNo as vRest) | calc(Score * fRl as vRce) | calc(Score * fDos as vDos) | calc(Score * fOth as vOther)'
       + ' | group(@Host, Imp, OS, Type, Audit, COUNT(*) as N, SUM(fC) as Crit, SUM(fH) as High, SUM(fM) as Med, SUM(fL) as Low, SUM(fT) as Trend, SUM(fE) as Expl, SUM(fD) as Danger, SUM(fR) as Rce, MAX(Score) as MaxScore, AVG(Score) as AvgScore, SUM(vTrend) as SumTrend, SUM(vExpl) as SumExpl, SUM(vRest) as SumRest, SUM(vRce) as SumRce, SUM(vDos) as SumDos, SUM(vOther) as SumOther, SUM(Score) as ScoreSum)';
-    const rows = VR.rows(await VR.pdql(pdql, limit, 0));
-    const cap = (x, max) => Math.max(0, Math.min(max, x));
+    const rows = [];
+    for (let i = 0; i < ids.length; i += 250) {
+      const batch = ids.slice(i, i + 250);
+      const query = `filter(Host.@Id in [${batch.join(', ')}]) | ${details} | limit(${batch.length})`;
+      rows.push(...VR.rows(await VR.pdql(query, batch.length, 0)));
+    }
     const assets = rows.map(r => {
       const h = VR.getVal(r, '@Host'); const S = k => VR.num(VR.rowVal(r, k)) || 0;
       const a = { host: h?.name || VR.rowVal(r, '@Host'), id: h?.id || '', imp: VR.rowVal(r, 'Imp') || 'ND', os: VR.rowVal(r, 'OS'), type: VR.rowVal(r, 'Type') || '', audit: VR.rowVal(r, 'Audit') || '', n: S('N'), crit: S('Crit'), high: S('High'), med: S('Med'), low: S('Low'), trend: S('Trend'), expl: S('Expl'), danger: S('Danger'), rce: S('Rce'), maxScore: S('MaxScore'), avgScore: S('AvgScore'), scoreSum: S('ScoreSum'), kev: 0 };
@@ -704,43 +876,49 @@
       // Компоненты
       const volume = a.crit * 40 + a.high * 8 + a.med * 1.5 + a.low * 0.3;
       // Логарифмические шкалы: 10 трендовых и 100 трендовых различимы, но потолок недостижим одним признаком
-      const lg = (x, max) => cap(Math.log10(1 + x) / Math.log10(1 + max), 1);
-      a.cE = Math.round(lg(volume, 100000) * W.E);
-      a.cV = Math.round(cap(a.maxScore / 10, 1) * W.V * 0.65 + cap(a.avgScore / 10, 1) * W.V * 0.35);
-      a.cT = Math.round(lg(a.trend, 100) * W.T * 0.45 + lg(a.expl, 500) * W.T * 0.3 + lg(a.rce, 2000) * W.T * 0.15 + cap(a.kev / 5, 1) * W.T * 0.1);
-      a.cF = Math.round(cap(a.fstecMax / FSTEC_MAX, 1) * W.F);
+      a.cE = Math.round(riskLog(volume, 100000) * W.E);
+      a.cV = Math.round(riskCap(a.maxScore / 10, 1) * W.V * 0.65 + riskCap(a.avgScore / 10, 1) * W.V * 0.35);
+      a.cF = Math.round(riskCap(a.fstecMax / FSTEC_MAX, 1) * W.F);
       a.ctx = ({ H: W.impH, M: W.impM, L: W.impL }[a.imp] ?? W.impND) * (a.staleScan ? W.stale : 1);
-      a.raw = a.cE + a.cV + a.cT + a.cF;
-      a.risk = Math.min(1000, Math.round(a.raw * a.ctx));
-      a.zone = a.risk >= 700 ? 'critical' : a.risk >= 500 ? 'high' : a.risk >= 300 ? 'medium' : 'low';
-      a.components = [['экспозиция', a.cE, W.E], ['опасность', a.cV, W.V], ['угроза', a.cT, W.T], ['ФСТЭК', a.cF, W.F]];
-      a.drivers = a.components.map(([k, v]) => [k, a.raw ? v / a.raw * 100 : 0]).filter(x => x[1] > 0).sort((x, y) => y[1] - x[1]);
       a.impWeight = a.ctx;
-      a.why = [a.trend ? `${a.trend} трендовых` : '', a.expl ? `${a.expl} с эксплойтом` : '', a.crit ? `${a.crit} critical` : '', a.rce ? `${a.rce} RCE` : '', a.staleScan ? 'скан старше 30 дн' : ''].filter(Boolean).join(', ');
+      applyThreatRisk(a, W);
       return a;
     }).sort((x, y) => y.risk - x.risk);
-    const agg = (fn) => { const m = {}; assets.forEach(a => { const k = fn(a); const b = m[k] || (m[k] = { key: k, n: 0, risk: 0, max: 0, trend: 0 }); b.n++; b.risk += a.risk; b.max = Math.max(b.max, a.risk); b.trend += a.trend; }); return Object.values(m).map(b => ({ ...b, avg: Math.round(b.risk / b.n) })).sort((x, y) => y.avg - x.avg); };
-    return { assets, byImp: agg(a => a.imp), byOs: agg(a => a.os || '?'), byZone: agg(a => a.zone), byType: agg(a => a.type || '?'), weights: W, pdql, truncated: rows.length >= limit };
+    return { assets, ...riskGroups(assets), weights: W, pdql, limit, importance, candidates: ids.length, truncated: candidates.length >= limit };
   };
-  // Уточнение угрозы: KEV по трендовым CVE (один запрос к каталогу CISA через background), пересчет T
+  // Уточнение угрозы: сверяем CVE открытых уязвимостей с признаком эксплойта с каталогом CISA.
   VR.assetRiskKev = async (result, { limit = 300 } = {}) => {
-    const top = result.assets.slice(0, limit).filter(a => a.trend || a.expl); if (!top.length) return result;
-    const ids = top.map(a => a.id).filter(Boolean).slice(0, 200);
-    const rows = VR.rows(await VR.pdql(`filter(Host.@Id in [${ids.join(', ')}] and Host.@Vulners.Metrics.Exploitable = true) | select(@Host, Host.@Vulners.CVEs.Item as CVE, Host.@Vulners.Status as St) | filter(St in ${OPEN} and CVE like "CVE-%") | group(@Host, CVE, COUNT(*) as N)`, 50000, 0));
-    const byHost = {}; rows.forEach(r => { const h = VR.getVal(r, '@Host')?.id; const c = VR.rowVal(r, 'CVE'); if (h && c) (byHost[h] || (byHost[h] = new Set())).add(c); });
-    const allCves = [...new Set(Object.values(byHost).flatMap(s => [...s]))];
-    if (!allCves.length) return result;
-    const e = await VR.ext('enrich', { cves: allCves, skipNvd: true });
-    const W = result.weights;
-    const lg = (x, max) => Math.min(1, Math.log10(1 + x) / Math.log10(1 + max));
-    result.assets.forEach(a => { const set = byHost[a.id]; if (!set) return; a.kev = [...set].filter(c => e.results[c]?.kev).length; a.cT = Math.round(lg(a.trend, 100) * W.T * 0.45 + lg(a.expl, 500) * W.T * 0.3 + lg(a.rce, 2000) * W.T * 0.15 + Math.min(1, a.kev / 5) * W.T * 0.1); a.raw = a.cE + a.cV + a.cT + a.cF; a.risk = Math.min(1000, Math.round(a.raw * a.ctx)); a.zone = a.risk >= 700 ? 'critical' : a.risk >= 500 ? 'high' : a.risk >= 300 ? 'medium' : 'low'; a.components = [['экспозиция', a.cE, W.E], ['опасность', a.cV, W.V], ['угроза', a.cT, W.T], ['ФСТЭК', a.cF, W.F]]; a.drivers = a.components.map(([k, v]) => [k, a.raw ? v / a.raw * 100 : 0]).filter(x => x[1] > 0).sort((x, y) => y[1] - x[1]); if (a.kev) a.why = `${a.kev} KEV, ` + a.why; });
-    result.assets.sort((x, y) => y.risk - x.risk); result.kevChecked = allCves.length;
+    const top = result.assets.slice(0, limit).filter(a => a.expl && assetGuid.test(a.id));
+    const byHost = new Map(top.map(a => [a.id.toLowerCase(), new Set()]));
+    if (!byHost.size) return result;
+    const rowLimit = 50000;
+    const ids = [...byHost.keys()].join(', ');
+    const rows = VR.rows(await VR.pdql(`filter(Host.@Id in [${ids}] and Host.@Vulners.Metrics.Exploitable = true) | select(Host.@Id as HostId, Host.@Vulners.CVEs.Item as CVE, Host.@Vulners.Status as St, Host.@Vulners.Metrics.Exploitable as E) | filter(St in ${OPEN} and E = true and CVE like "CVE-%") | group(HostId, CVE, COUNT(*) as N)`, rowLimit, 0));
+    const allCves = new Set();
+    for (const row of rows) {
+      const set = byHost.get(String(VR.rowVal(row, 'HostId')).toLowerCase());
+      const cve = String(VR.rowVal(row, 'CVE')).toUpperCase();
+      if (set && /^CVE-\d{4}-\d{4,}$/.test(cve)) { set.add(cve); allCves.add(cve); }
+    }
+    const { matches, checked, error } = allCves.size ? await VR.ext('kev-lookup', { cves: [...allCves] }) : { matches: [], checked: 0, error: null };
+    if (error && !checked) throw new Error(error);
+    const known = new Set(matches);
+    const truncated = rows.length >= rowLimit;
+    for (const asset of top) {
+      const count = [...byHost.get(asset.id.toLowerCase())].filter(cve => known.has(cve)).length;
+      asset.kev = truncated ? Math.max(asset.kev || 0, count) : count;
+      applyThreatRisk(asset, result.weights);
+    }
+    result.assets.sort((x, y) => y.risk - x.risk);
+    Object.assign(result, riskGroups(result.assets), { kevChecked: checked, kevError: error, kevTruncated: truncated });
     return result;
   };
 
   // ── Реестр исключений и принятых рисков ───────────────────────────────────
-  VR.exclusions = async ({ limit = 5000 } = {}) => {
-    const pdql = 'filter(Host.@Vulners) | select(@Host, Host.@Importance as Imp, Host.@Vulners as Name, Host.@Vulners.CVEs.Item as CVE, Host.@Vulners.Score as Score, Host.@Vulners.Status as St, Host.@Vulners.StatusReason as Reason, Host.@Vulners.StatusComment as Note, Host.@Vulners.IsTrend as T, Host.@Vulners.Metrics.Exploitable as E, Host.@Vulners.IsDanger as D, Host.@Vulners.DiscoveryTime as Found, Host.@Vulners.Id as Id) | filter(St = "excluded")';
+  VR.exclusions = async ({ limit = 50 } = {}) => {
+    limit = tableLimit(limit, 5000);
+    const pdql = 'filter(Host.@Vulners.Status = "excluded") | select(@Host, Host.@Importance as Imp, Host.@Vulners as Name, Host.@Vulners.CVEs.Item as CVE, Host.@Vulners.Score as Score, Host.@Vulners.Status as St, Host.@Vulners.StatusReason as Reason, Host.@Vulners.StatusComment as Note, Host.@Vulners.IsTrend as T, Host.@Vulners.Metrics.Exploitable as E, Host.@Vulners.IsDanger as D, Host.@Vulners.DiscoveryTime as Found, Host.@Vulners.Id as Id) | filter(St = "excluded")'
+      + ` | calc(if T = true or E = true or Score >= 9 or (Imp = "H" and Score >= 7) then 1 else 0 as Risky) | sort(Risky desc, Score desc, Id asc, CVE asc) | limit(${limit})`;
     const rows = VR.rows(await VR.pdql(pdql, limit, 0));
     // Строка = пара (экземпляр, CVE): экземпляр считаем один раз, CVE собираем через запятую
     const byId = new Map();
@@ -748,37 +926,68 @@
     const items = [...byId.values()];
     const byReason = {}; items.forEach(i => { const b = byReason[i.reason] || (byReason[i.reason] = { reason: i.reason, n: 0, trend: 0, expl: 0, highImp: 0, noNote: 0 }); b.n++; if (i.trend) b.trend++; if (i.expl) b.expl++; if (i.imp === 'H') b.highImp++; if (!i.note) b.noNote++; });
     // Сомнительные: трендовые, с эксплойтом, на важных активах, с CVSS >= 9, без комментария
-    const risky = items.filter(i => i.trend || i.expl || i.score >= 9 || (i.imp === 'H' && i.score >= 7)).sort((a, b) => (b.trend - a.trend) || (b.expl - a.expl) || (b.score - a.score));
-    const byCve = {}; items.forEach(i => { const k = i.cves[0] || i.name; const b = byCve[k] || (byCve[k] = { key: k, cve: i.cves[0] || '', name: i.name, n: 0, hosts: new Set(), score: 0, trend: false, expl: false, ids: [] }); b.n++; b.hosts.add(i.host); b.score = Math.max(b.score, i.score); if (i.trend) b.trend = true; if (i.expl) b.expl = true; b.ids.push(i.id); });
-    const groups = Object.values(byCve).map(b => ({ ...b, hosts: b.hosts.size })).sort((a, b) => (b.trend - a.trend) || (b.expl - a.expl) || (b.score - a.score) || (b.n - a.n));
-    return { items, total: items.length, truncated: rows.length >= limit, byReason: Object.values(byReason).sort((a, b) => b.n - a.n), risky, groups, pdql };
+    const isRisky = i => i.trend || i.expl || i.score >= 9 || (i.imp === 'H' && i.score >= 7);
+    const risky = items.filter(isRisky).sort((a, b) => (b.trend - a.trend) || (b.expl - a.expl) || (b.score - a.score));
+    const byCve = new Map();
+    items.forEach(i => {
+      const key = i.cves[0] || i.name;
+      const b = byCve.get(key) || { key, cve: i.cves[0] || '', name: i.name, n: 0, hosts: new Set(), score: 0, trend: false, expl: false, risky: false, ids: [] };
+      b.n++; b.hosts.add(i.hostId || i.host); b.score = Math.max(b.score, i.score);
+      b.trend ||= i.trend; b.expl ||= i.expl; b.risky ||= isRisky(i);
+      if (i.id) b.ids.push(i.id);
+      byCve.set(key, b);
+    });
+    const groups = [...byCve.values()].map(b => ({ ...b, hosts: b.hosts.size })).sort((a, b) => (b.trend - a.trend) || (b.expl - a.expl) || (b.score - a.score) || (b.n - a.n));
+    return { items, total: items.length, limit, truncated: rows.length >= limit, byReason: Object.values(byReason).sort((a, b) => b.n - a.n), risky, groups, pdql };
   };
 
   // ── Проекты устранения: прогресс по меткам (jira:KEY, proj:NAME) ─────────
-  VR.projects = async ({ prefix = '' } = {}) => {
+  VR.projects = async ({ prefix = '', limit = 50 } = {}) => {
+    limit = tableLimit(limit, 2000);
     // Фильтр по коллекции до select отбирает экземпляры, а не строки: без повторного filter(Tag like ...) в выдачу
     // попадут все остальные метки тех же экземпляров
     const like = prefix ? ` and Host.@Vulners.Tags.Item like "${esc(prefix)}%"` : '';
     const post = prefix ? ` | filter(Tag like "${esc(prefix)}%")` : '';
-    const pdql = `filter(Host.@Vulners and Host.@Vulners.Tags${like}) | select(Host.@Vulners.Tags.Item as Tag, Host.@Vulners.Status as St, @Host)${post} | group(Tag, St, COUNT(*) as N, COUNTUNIQUE(@Host) as Hosts)`;
-    const rows = VR.rows(await VR.pdql(pdql, 2000, 0));
-    const byTag = {};
-    rows.forEach(r => { const tag = VR.rowVal(r, 'Tag'); if (!tag) return; const st = String(VR.rowVal(r, 'St')).toLowerCase(); const n = VR.num(VR.rowVal(r, 'N')) || 0; const b = byTag[tag] || (byTag[tag] = { tag, total: 0, fixed: 0, excluded: 0, open: 0, byStatus: {}, hosts: 0 }); b.total += n; b.byStatus[st] = (b.byStatus[st] || 0) + n; if (st === 'fixed') b.fixed += n; else if (st === 'excluded') b.excluded += n; else b.open += n; b.hosts = Math.max(b.hosts, VR.num(VR.rowVal(r, 'Hosts')) || 0); });
-    const projects = Object.values(byTag).map(p => ({ ...p, progress: p.total ? Math.round((p.fixed + p.excluded) / p.total * 100) : 0, kind: /^jira:/i.test(p.tag) ? 'jira' : /^proj:/i.test(p.tag) ? 'proj' : 'tag' })).sort((a, b) => a.progress - b.progress || b.open - a.open);
-    return { projects, pdql, limit: 2000, truncated: rows.length >= 2000 };
+    const statuses = ['new', 'inProgress', 'awaitingFix', 'overdue', 'stale', 'fixed', 'excluded'];
+    const flags = statuses.map((status, i) => ` | calc(if St = "${status}" then 1 else 0 as Flag${i})`).join('');
+    const counts = statuses.map((_, i) => `SUM(Flag${i}) as Count${i}`).join(', ');
+    const pdql = `filter(Host.@Vulners and Host.@Vulners.Tags${like}) | select(Host.@Vulners.Tags.Item as Tag, Host.@Vulners.Status as St, Host.@Id as HostId)${post}`
+      + `${flags} | group(Tag, COUNT(*) as N, COUNTUNIQUE(HostId) as Hosts, ${counts}) | sort(Tag asc) | limit(${limit})`;
+    const rows = VR.rows(await VR.pdql(pdql, limit, 0));
+    const projects = rows.map(r => {
+      const tag = VR.rowVal(r, 'Tag'); if (!tag) return null;
+      const number = field => VR.num(VR.rowVal(r, field)) || 0;
+      const total = number('N'), hosts = number('Hosts');
+      const byStatus = Object.fromEntries(statuses.map((status, i) => [status, number(`Count${i}`)]).filter(([, n]) => n));
+      const fixed = byStatus.fixed || 0, excluded = byStatus.excluded || 0, open = total - fixed - excluded;
+      const unknown = total - Object.values(byStatus).reduce((sum, n) => sum + n, 0);
+      if (unknown > 0) byStatus['другие'] = unknown;
+      return { tag, total, fixed, excluded, open, hosts, byStatus, progress: total ? Math.round((fixed + excluded) / total * 100) : 0, kind: /^jira:/i.test(tag) ? 'jira' : /^proj:/i.test(tag) ? 'proj' : 'tag' };
+    }).filter(Boolean).sort((a, b) => a.progress - b.progress || b.open - a.open);
+    return { projects, pdql, prefix, limit, truncated: rows.length >= limit };
   };
 
   // ── Веб-сайты: уязвимости из PT BlackBox / веб-сканирования (на стендах без веб-скана пусто) ──
-  VR.webVulns = async ({ limit = 2000 } = {}) => {
-    const pdql = `filter(WebSite.@Vulners) | select(@WebSite, WebSite.@Vulners as Name, WebSite.@Vulners.CVEs.Item as CVE, WebSite.@Vulners.Score as Score, WebSite.@Vulners.SeverityRating as Sev, WebSite.@Vulners.Status as St, WebSite.@Vulners.DiscoveryTime as Found, WebSite.@Vulners.Id as Id) | filter(St in ${OPEN}) | sort(Score desc)`;
+  VR.webVulns = async ({ limit = 50 } = {}) => {
+    limit = tableLimit(limit, 2000);
+    const pdql = `filter(WebSite.@Vulners) | select(@WebSite, WebSite.@Vulners as Name, WebSite.@Vulners.CVEs.Item as CVE, WebSite.@Vulners.Score as Score, WebSite.@Vulners.SeverityRating as Sev, WebSite.@Vulners.Status as St, WebSite.@Vulners.DiscoveryTime as Found, WebSite.@Vulners.Id as Id) | filter(St in ${OPEN}) | sort(Score desc, Id asc, CVE asc) | limit(${limit})`;
     const rows = VR.rows(await VR.pdql(pdql, limit, 0));
     const items = rows.map(r => { const w = VR.getVal(r, '@WebSite'); return { site: w?.name || VR.rowVal(r, '@WebSite'), siteId: w?.id || '', name: VR.rowVal(r, 'Name'), cve: VR.rowVal(r, 'CVE'), score: VR.num(VR.rowVal(r, 'Score')) || 0, sev: String(VR.rowVal(r, 'Sev') || '').toLowerCase(), st: VR.rowVal(r, 'St'), found: VR.rowVal(r, 'Found'), id: VR.rowVal(r, 'Id'), vulnId: VR.vulnGuid(VR.rowVal(r, 'Id')) }; });
-    const sites = {}; items.forEach(i => { const s = sites[i.site] || (sites[i.site] = { site: i.site, n: 0, crit: 0, high: 0, maxScore: 0 }); s.n++; if (i.score >= 9) s.crit++; else if (i.score >= 7) s.high++; s.maxScore = Math.max(s.maxScore, i.score); });
-    return { items, sites: Object.values(sites).sort((a, b) => b.n - a.n), pdql, truncated: rows.length >= limit };
+    const sites = new Map(), counted = new Set();
+    items.forEach(i => {
+      const siteKey = i.siteId || i.site, instanceKey = i.id && JSON.stringify([siteKey, i.id]);
+      if (instanceKey && counted.has(instanceKey)) return;
+      if (instanceKey) counted.add(instanceKey);
+      const site = sites.get(siteKey) || { site: i.site, n: 0, crit: 0, high: 0, maxScore: 0 };
+      site.n++; if (i.score >= 9) site.crit++; else if (i.score >= 7) site.high++; site.maxScore = Math.max(site.maxScore, i.score);
+      sites.set(siteKey, site);
+    });
+    return { items, sites: [...sites.values()].sort((a, b) => b.n - a.n), pdql, limit, truncated: rows.length >= limit };
   };
   // Сводка по образам контейнеров: сколько образов и пакетов с открытыми уязвимостями
-  VR.imageSummary = async () => {
-    const rows = VR.rows(await VR.pdql(`filter(ImageSet.Images.Packages.@Vulners and ImageSet.Images.Packages.@Vulners.Status in ${OPEN}) | select(@ImageSet, ImageSet.Images.Packages.@Vulners.Score as Score, ImageSet.Images.Packages.@Vulners.Status as St) | filter(St in ${OPEN}) | calc(if Score >= 9 then 1 else 0 as fC) | calc(if Score >= 7 then 1 else 0 as fH) | group(@ImageSet, COUNT(*) as N, MAX(Score) as MaxScore, SUM(fC) as Crit, SUM(fH) as High)`, 500, 0));
+  VR.imageSummary = async ({ limit = 50 } = {}) => {
+    limit = tableLimit(limit, 500);
+    const rows = VR.rows(await VR.pdql(`filter(ImageSet.Images.Packages.@Vulners and ImageSet.Images.Packages.@Vulners.Status in ${OPEN}) | select(@ImageSet, ImageSet.Images.Packages.@Vulners.Score as Score, ImageSet.Images.Packages.@Vulners.Status as St) | filter(St in ${OPEN}) | calc(if Score >= 9 then 1 else 0 as fC) | calc(if Score >= 7 then 1 else 0 as fH) | group(@ImageSet, COUNT(*) as N, MAX(Score) as MaxScore, SUM(fC) as Crit, SUM(fH) as High) | sort(N desc) | limit(${limit})`, limit, 0));
     return rows.map(r => { const s = VR.getVal(r, '@ImageSet'); return { image: s?.name || VR.rowVal(r, '@ImageSet'), id: s?.id || '', n: VR.num(VR.rowVal(r, 'N')) || 0, maxScore: VR.num(VR.rowVal(r, 'MaxScore')) || 0, crit: VR.num(VR.rowVal(r, 'Crit')) || 0, high: VR.num(VR.rowVal(r, 'High')) || 0 }; }).sort((a, b) => b.n - a.n);
   };
 
@@ -838,10 +1047,14 @@
   // принимает (202), но на стенде не применяет, поэтому надежный путь: список узлов по PDQL и PUT по каждому
   // (/api/tags/v1/entities/asset/{id}), 8 запросов параллельно. Возвращает число обработанных узлов.
   VR.assignAssetTags = async ({ pdql, addIds = [], removeIds = [], limit = 5000, onProgress }) => {
-    const rows = VR.rows(await VR.pdql(pdql.replace(/\|\s*limit\(\d+\)\s*$/, ''), limit, 0));
+    const explicit = pdql.match(/\|\s*limit\s*\(\s*(\d+)\s*\)\s*$/i);
+    const requested = explicit ? Number(explicit[1]) : Infinity;
+    const pageSize = Math.min(requested, limit);
+    if (!pageSize) return { count: 0, failed: 0, requested: 0, errors: [], truncated: false };
+    const rows = VR.rows(await VR.pdql(pdql, pageSize, 0));
     const ids = [...new Set(rows.map(r => VR.getVal(r, '@Host')?.id || VR.getVal(r, '@ImageSet')?.id || VR.getVal(r, '@WebSite')?.id).filter(Boolean))];
     const r = await VR.assignAssetTagsByIds({ ids, addIds, removeIds, onProgress });
-    return { ...r, truncated: rows.length >= limit };
+    return { ...r, truncated: requested > limit && rows.length >= limit };
   };
   VR.applyAutoTags = async ({ rules, onProgress } = {}) => {
     const existing = await VR.assetTags();
@@ -868,9 +1081,10 @@
     }
     return results;
   };
-  VR.tagCoverage = async () => {
+  VR.tagCoverage = async ({ limit = 50 } = {}) => {
     VR.requireAssetTags();
-    const rows = VR.rows(await VR.pdql('filter(Host.@Tags) | select(@Host, Host.@Tags.Item as Tag) | group(Tag, COUNT(*) as N)', 500, 0));
+    limit = tableLimit(limit, 500);
+    const rows = VR.rows(await VR.pdql(`filter(Host.@Tags) | select(Host.@Id as HostId, Host.@Tags.Item as Tag) | group(Tag, COUNTUNIQUE(HostId) as N) | sort(N desc, Tag asc) | limit(${limit})`, limit, 0));
     return rows.map(r => { const v = VR.getVal(r, 'Tag'); return { tag: v && typeof v === 'object' ? (v.displayName || '') : String(v ?? ''), n: VR.num(VR.rowVal(r, 'N')) || 0 }; }).filter(x => x.tag).sort((a, b) => b.n - a.n);
   };
 

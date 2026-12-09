@@ -158,6 +158,7 @@ test('Выбранные группы, патчи и открытые выбор
   await run(page, 'pt-run');
   await page.locator('#pt-out .row-action').first().click();
   await expect(page.locator('#pt-d-csv')).toBeVisible();
+  await expect(page.locator('#pt-d-enrich')).toBeEmpty();
   for (const output of [await download(page), await download(page, 'r-csv'), await download(page, 'pt-d-csv')]) {
     expect(output).toContain('CVE-2025-49723');
     expect(output).toContain('a.plat.form');

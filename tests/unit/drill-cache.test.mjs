@@ -94,3 +94,20 @@ test('Выборки: запись сбрасывает и снимок, пол�
   await mutation;
   await VR.drill(query); assert.equal(calls, 2);
 });
+
+test('Страницы выборки: PDQL и транспорт ограничены, смещения изолированы в кэше', async () => {
+  const { VR, calls } = loadVR();
+  const pdql = 'select(@Host) | sort(@Host asc)';
+  await VR.drill({ pdql });
+  await VR.drill({ pdql, offset: 50 });
+  const third = await VR.drill({ pdql: `${pdql} | limit(120)`, offset: 100 });
+  await VR.drill({ pdql: `${pdql} | limit(120)`, offset: 120 });
+  await VR.drill({ pdql, offset: 50 });
+  assert.deepEqual(calls.pdql, [
+    { pdql: `${pdql} | limit(50)`, limit: 50, offset: 0 },
+    { pdql: `${pdql} | limit(100)`, limit: 50, offset: 50 },
+    { pdql: `${pdql} | limit(120)`, limit: 20, offset: 100 },
+  ]);
+  assert.equal(third.pdql, `${pdql} | limit(120)`);
+  assert.equal(third.truncated, false);
+});

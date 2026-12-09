@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-export function loadVR({ now, ext } = {}) {
+export function loadVR({ now, ext, onMessage } = {}) {
   const calls = { pdql: [], get: [], post: [], put: [], del: [], ext: [] };
   const ctx = {
     console, URL, URLSearchParams, AbortSignal,
@@ -16,7 +16,7 @@ export function loadVR({ now, ext } = {}) {
     fetch: async () => { throw new Error('сеть в unit-тестах отключена'); },
     chrome: {
       storage: { sync: { get: (k, cb) => cb({ host: 'mp.test', port: '', token: 'pat_test' }) }, onChanged: { addListener() {} } },
-      runtime: { lastError: null, onMessage: { addListener() {} }, sendMessage: (msg, cb) => { calls.ext.push(msg); cb({ ok: true, result: ext ? ext(msg.op, msg.params) : null }); } },
+      runtime: { lastError: null, onMessage: { addListener: onMessage || (() => {}) }, sendMessage: (msg, cb) => { calls.ext.push(msg); cb({ ok: true, result: ext ? ext(msg.op, msg.params) : null }); } },
     },
   };
   ctx.window = ctx; ctx.self = ctx; ctx.globalThis = ctx;

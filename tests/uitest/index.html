@@ -55,8 +55,40 @@
   const fx = await (fixtureResponse.ok ? fixtureResponse : await fetch('fixtures.synthetic.json')).json();
   const settings = { jiraUrl: 'https://jira.example', jiraToken: 'x', jiraProject: 'VM', jiraAuth: 'bearer', jiraIssueType: 'Task', jiraLabels: 'maxpatrol-vm', jiraTagInstances: true, epssEnabled: true, kevEnabled: true, nvdEnabled: true, nvdApiKey: '', ghEnabled: false, ghToken: '', slaCritDays: 1, slaHighDays: 7, slaMedDays: 30, slaLowDays: 90, queueLimit: 300 };
   const delay = ms => new Promise(r => setTimeout(r, ms));
+  const queueKey = 'vr_exact_queue_mock';
+  const storageListeners = new Set();
+  const emitStorage = (key, oldValue, newValue) => {
+    const changes = { [key]: { oldValue, newValue } };
+    for (const listener of storageListeners) listener(changes, 'local');
+  };
+  const queueState = () => JSON.parse(localStorage.getItem(queueKey) || 'null') || {
+    key: queueKey, snapshot: null, running: false, retryAt: 0, error: '',
+  };
+  const setQueueState = patch => {
+    const previous = queueState();
+    const next = { ...previous, ...patch };
+    localStorage.setItem(queueKey, JSON.stringify(next));
+    emitStorage(queueKey, previous, next);
+    return next;
+  };
+  window.__setSharedQueueState = setQueueState;
+  window.addEventListener('storage', event => {
+    if (event.key === queueKey) emitStorage(queueKey, JSON.parse(event.oldValue), JSON.parse(event.newValue));
+  });
+  const startQueue = () => {
+    const current = queueState();
+    if (current.running || current.retryAt > Date.now()) return current;
+    const running = setQueueState({ running: true, retryAt: 0, error: '' });
+    Promise.resolve().then(() => VR.queue({ scope: 'softs', minScore: 0, limit: 50, priority: false })).then(queue => {
+      setQueueState({ running: false, snapshot: { ts: Date.now(), queue } });
+    }).catch(error => setQueueState({ running: false, error: error.message }));
+    return running;
+  };
   window.chrome = {
-    storage: { sync: { get: (k, cb) => setTimeout(() => cb({ servers: [{ host: 'other.example', port: '', token: 'other' }, { host: location.hostname, port: '', token: 'mock' }] }), 0) }, onChanged: { addListener() {} } },
+    storage: {
+      sync: { get: (k, cb) => setTimeout(() => cb({ servers: [{ host: 'other.example', port: '', token: 'other' }, { host: location.hostname, port: '', token: 'mock' }] }), 0) },
+      onChanged: { addListener: listener => storageListeners.add(listener), removeListener: listener => storageListeners.delete(listener) },
+    },
     runtime: {
       lastError: null, onMessage: { addListener() {} },
       sendMessage: (msg, cb) => { (async () => {
@@ -65,9 +97,11 @@
         const ops = {
           'cache-get': () => { try { return JSON.parse(localStorage.getItem('vr_cache_' + p.key) || 'null'); } catch (_) { return null; } },
           'cache-set': () => { try { localStorage.setItem('vr_cache_' + p.key, JSON.stringify({ ts: Date.now(), value: p.value })); } catch (e) { console.warn('cache-set', e.message); } return { ok: true }; },
+          'queue-state': queueState, 'queue-start': startQueue,
           'settings-get': () => settings, 'settings-set': () => Object.assign(settings, p.settings), 'bdu-info': () => null,
           'kev-refresh': () => ({ count: 1728, dateReleased: '2026-09-27T21:30:35Z' }), 'bdu-import': () => ({ rows: Object.keys(p.map || {}).length }),
           'enrich': () => { const r = JSON.parse(JSON.stringify(fx.enrich)); const results = {}; (p.cves || []).forEach(c => { results[c] = r.results[c] || { epss: null, kev: null, nvd: null, bdu: null, mp: (p.mp || {})[c] || null, verdict: { level: 'P3', title: 'Плановое устранение', reasons: [], slaDays: 90 } }; }); return { cves: p.cves || [], results, meta: r.meta }; },
+          'cve-verdicts': () => Object.fromEntries(Object.entries(p.signals || {}).map(([cve, signals]) => [cve, signals.verdict])),
           'github': () => ({ count: 514, items: [{ name: 'fullhunt/log4j-scan', url: 'https://github.com/fullhunt/log4j-scan', stars: 3424 }] }),
           'jira-test': () => ({ user: 'Test User', version: '9.12.0', deploymentType: 'Server' }),
           'jira-projects': () => [{ key: 'VM', name: 'Vulnerability Management' }, { key: 'IT', name: 'IT Ops' }],
@@ -86,7 +120,11 @@
   window.VR.systemInfo = async () => ({ productVersion: legacyUi ? '27.6.33103' : '28.0.42578 (мок)' });
   if (legacyUi) { const realGet = window.VR.get; window.VR.get = async (p, params) => p.includes('/stored_queries/folders/queries') ? { nodes: [{ id: 'q-all', displayName: 'Все активы' }] } : realGet(p, params); }
   window.VR.queue = async ({ scope }) => { await delay(400); return { packages: fx.queuePkg, os: fx.queueOs, images: fx.queueImages }[scope] || fx.queue; };
-  window.VR.queueDetail = async ({ scope }) => { await delay(300); return { packages: fx.detailPkg, os: fx.detailOs, images: fx.detailImages }[scope] || fx.detail; };
+  window.VR.queueDetail = async ({ scope, soft, ver }) => {
+    await delay(300);
+    const detail = { packages: fx.detailPkg, os: fx.detailOs, images: fx.detailImages }[scope] || fx.detail;
+    return { ...detail, soft: soft ?? detail.soft, ver: ver ?? detail.ver };
+  };
   window.VR.drill = async ({ pdql, limit }) => { await delay(400); return { ...fx.drillOpen, pdql, truncated: true }; };
   // Экземпляры уязвимости в MaxPatrol (мок для вкладки CVE-контекст)
   const mockInstanceId = '1e5566a8e0c000010000000000000012_1e5566a8e0c000010000000000000012_1e1e0794348140010000000000052b21';
